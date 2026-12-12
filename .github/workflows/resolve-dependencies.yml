@@ -36,7 +36,8 @@ jobs:
           node --input-type=commonjs <<'NODE'
           const fs = require('node:fs');
           const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
-          const resolved = lock.packages?.['node_modules/better-auth']?.version;
+          const entry = Object.entries(lock.packages ?? {}).find(([path]) => path.endsWith('node_modules/better-auth'));
+const resolved = entry?.[1]?.version;
           if (!resolved) throw new Error('Better Auth was not resolved in package-lock.json');
           const path = 'apps/api/package.json';
           const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
