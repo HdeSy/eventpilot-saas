@@ -5,6 +5,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 APP_ENV = "production"
+APP_ORIGIN = "https://eventpilot-api.eventpilot-saas.workers.dev"
+AUTH_BASE_URL = "https://eventpilot-api.eventpilot-saas.workers.dev"
 
 # React/Vite build output is created by the deployment workflow before wrangler deploy.
 # Route API and health requests through the Worker; serve other paths as SPA assets.
