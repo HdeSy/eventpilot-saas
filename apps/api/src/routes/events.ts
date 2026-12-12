@@ -98,6 +98,61 @@ eventRoutes.get('/organizations/:organizationId/events', async (c) => {
   });
 });
 
+eventRoutes.get('/organizations/:organizationId/participants', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const rawLimit = Number(c.req.query('limit') ?? 100);
+  const rawOffset = Number(c.req.query('offset') ?? 0);
+  if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || !Number.isSafeInteger(rawOffset) || rawOffset < 0) {
+    return c.json({ error: { code: 'INVALID_PAGINATION', message: 'Invalid participant pagination.' } }, 400);
+  }
+  const limit = Math.min(rawLimit, 200);
+  const status = c.req.query('status');
+  const eventId = c.req.query('eventId');
+  const conditions = ['e.organization_id = ?'];
+  const values: (string | number)[] = [organizationId];
+  if (status && ['pending', 'confirmed', 'rejected', 'waitlisted'].includes(status)) {
+    conditions.push('r.status = ?'); values.push(status);
+  }
+  if (eventId) { conditions.push('e.id = ?'); values.push(eventId); }
+  const where = conditions.join(' AND ');
+  const [result, count] = await Promise.all([
+    db(c).prepare(`SELECT r.id, r.full_name, r.email, r.contact_number, r.affiliation, r.category,
+      r.team_name, r.status, r.registered_at, e.id AS event_id, e.title AS event_title
+      FROM event_registrations r INNER JOIN events e ON e.id = r.event_id
+      WHERE ${where} ORDER BY r.registered_at DESC, r.id DESC LIMIT ? OFFSET ?`)
+      .bind(...values, limit, rawOffset).all<Record<string, unknown>>(),
+    db(c).prepare(`SELECT COUNT(*) AS total FROM event_registrations r
+      INNER JOIN events e ON e.id = r.event_id WHERE ${where}`)
+      .bind(...values).first<{ total: number }>(),
+  ]);
+  return c.json({
+    participants: result.results.map((r) => ({
+      id: r.id, fullName: r.full_name, email: r.email, contactNumber: r.contact_number,
+      affiliation: r.affiliation, category: r.category, teamName: r.team_name,
+      status: r.status, registeredAt: r.registered_at, eventId: r.event_id, eventTitle: r.event_title,
+    })),
+    pagination: { limit, offset: rawOffset, total: Number(count?.total ?? 0) },
+  });
+});
+
+const participantStatusSchema = z.object({ status: z.enum(['confirmed', 'rejected', 'waitlisted']) });
+
+eventRoutes.patch('/organizations/:organizationId/participants/:registrationId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage participants in this organization.' } }, 403);
+  const parsed = participantStatusSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Choose a valid participant status.' } }, 400);
+  const result = await db(c).prepare(`UPDATE event_registrations SET status = ?
+    WHERE id = ? AND event_id IN (SELECT id FROM events WHERE organization_id = ?)`)
+    .bind(parsed.data.status, c.req.param('registrationId'), organizationId).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'PARTICIPANT_NOT_FOUND', message: 'Participant not found.' } }, 404);
+  return c.json({ updated: true, status: parsed.data.status });
+});
+
 eventRoutes.post('/organizations/:organizationId/events', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
@@ -186,7 +241,7 @@ publicEventRoutes.get('/:slug', async (c) => {
     AND (registration_closes_at IS NULL OR registration_closes_at > ?)`)
     .bind(c.req.param('slug'), now, now).first<Record<string, unknown>>();
   if (!row) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'This event is not available for registration.' } }, 404);
-  const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status = 'confirmed'")
+  const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status IN ('pending','confirmed')")
     .bind(row.id).first<{ total: number }>();
   const remaining = row.capacity === null ? null : Math.max(0, Number(row.capacity) - Number(count?.total ?? 0));
   return c.json({ event: { ...toEvent(row), remainingSlots: remaining, registrationOpen: remaining === null || remaining > 0 } });
@@ -222,7 +277,7 @@ publicEventRoutes.post('/:slug/register', async (c) => {
         AND (e.registration_opens_at IS NULL OR e.registration_opens_at <= ?)
         AND (e.registration_closes_at IS NULL OR e.registration_closes_at > ?)
         AND (e.capacity IS NULL OR
-          (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'confirmed') < e.capacity)
+          (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id AND r.status IN ('pending','confirmed')) < e.capacity)
         AND (? = -1 OR
           (SELECT COUNT(*) FROM event_registrations r
            INNER JOIN events e2 ON e2.id = r.event_id
@@ -236,7 +291,7 @@ publicEventRoutes.post('/:slug/register', async (c) => {
 
     if (!inserted.meta.changes) {
       const current = await db(c).prepare(`SELECT e.capacity,
-        (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id=e.id AND r.status='confirmed') AS event_count,
+        (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id=e.id AND r.status IN ('pending','confirmed')) AS event_count,
         (SELECT COUNT(*) FROM event_registrations r
          INNER JOIN events e2 ON e2.id=r.event_id
          WHERE e2.organization_id=e.organization_id AND substr(r.registered_at,1,7)=?) AS month_count,
@@ -261,7 +316,7 @@ publicEventRoutes.post('/:slug/register', async (c) => {
     if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'ALREADY_REGISTERED', message: 'This email is already registered for the event.' } }, 409);
     throw error;
   }
-  return c.json({ registration: { id, reference, eventTitle: row.title, status: 'confirmed', registeredAt: now } }, 201);
+  return c.json({ registration: { id, reference, eventTitle: row.title, status: 'pending', registeredAt: now } }, 201);
 });
 
 publicEventRoutes.get('/:slug/registration/:reference', async (c) => {
