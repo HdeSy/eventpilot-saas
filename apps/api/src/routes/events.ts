@@ -80,8 +80,8 @@ eventRoutes.get('/organizations/:organizationId/events', async (c) => {
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
   const rawLimit = Number(c.req.query('limit') ?? 25);
   const rawOffset = Number(c.req.query('offset') ?? 0);
-  if (!Number.isInteger(rawLimit) || rawLimit < 1 || !Number.isInteger(rawOffset) || rawOffset < 0) {
-    return c.json({ error: { code: 'INVALID_PAGINATION', message: 'Limit must be a positive integer and offset must be zero or greater.' } }, 400);
+  if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || !Number.isSafeInteger(rawOffset) || rawOffset < 0 || rawOffset > 100000) {
+    return c.json({ error: { code: 'INVALID_PAGINATION', message: 'Limit must be a positive integer and offset must be between 0 and 100000.' } }, 400);
   }
   const limit = Math.min(rawLimit, 100);
   const offset = rawOffset;
