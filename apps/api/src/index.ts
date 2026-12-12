@@ -7,6 +7,7 @@ import { requireSession } from './middleware/session';
 import { organizationRoutes } from './routes/organizations';
 import { eventRoutes, publicEventRoutes } from './routes/events';
 import { billingRoutes, planRoutes } from './routes/billing';
+import { rateLimit } from './lib/rate-limit';
 
 export type Bindings = {
   APP_ENV: string;
@@ -69,6 +70,10 @@ app.get('/health', async (c) => {
     timestamp: new Date().toISOString(),
   }, healthy ? 200 : 503);
 });
+
+app.use('/api/auth/*', rateLimit({ scope: 'auth', limit: 10, windowSeconds: 60 }));
+app.use('/api/v1/public/events/*/register', rateLimit({ scope: 'public-registration', limit: 5, windowSeconds: 600 }));
+app.use('/api/v1/public/events/*', rateLimit({ scope: 'public-events', limit: 60, windowSeconds: 60 }));
 
 app.on(['GET', 'POST'], '/api/auth/*', (c) => {
   if (!c.env.DB || !c.env.BETTER_AUTH_SECRET) {
