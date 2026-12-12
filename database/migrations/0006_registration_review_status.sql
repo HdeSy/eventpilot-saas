@@ -1,5 +1,5 @@
 -- Add an explicit review state for public event registrations.
--- Existing registrations retain their prior status and are not silently reclassified.
+-- Prior confirmed registrations were auto-confirmed by the old flow; move them to pending for organizer review.
 CREATE TABLE event_registrations_new (
   id TEXT PRIMARY KEY NOT NULL,
   event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -17,7 +17,7 @@ CREATE TABLE event_registrations_new (
 INSERT INTO event_registrations_new
   (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
 SELECT id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash,
-  CASE WHEN status = 'cancelled' THEN 'rejected' ELSE status END, registered_at
+  CASE WHEN status = 'cancelled' THEN 'rejected' WHEN status = 'confirmed' THEN 'pending' ELSE status END, registered_at
 FROM event_registrations;
 DROP TABLE event_registrations;
 ALTER TABLE event_registrations_new RENAME TO event_registrations;
