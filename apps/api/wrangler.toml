@@ -13,10 +13,8 @@ directory = "../web/dist"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/health*"]
 
-# Create the D1 database in the intended Cloudflare account, then uncomment
-# this binding and replace the ID with the real database_id. Never commit secrets.
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "eventpilot-db"
-# database_id = "REPLACE_WITH_REAL_DATABASE_ID"
-# migrations_dir = "../../database/migrations"
+[[d1_databases]]
+binding = "DB"
+database_name = "eventpilot-db"
+database_id = "eb15713e-bf65-4e93-adc2-f6911657430b"
+migrations_dir = "../../database/migrations"
