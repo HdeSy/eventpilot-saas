@@ -7,6 +7,9 @@ EventPilot is configured for a **single Cloudflare Worker** that serves the Reac
 - GitHub CI is the required verification gate. The deploy workflow listens for a successful CI run on `main` and deploys the exact commit tested by that run.
 - The frontend build output is `apps/web/dist`; Wrangler serves it with SPA fallback.
 - `/api/*` and `/health*` are routed to the Worker.
+- Intended Worker name: `eventpilot-api`.
+- Confirmed account `workers.dev` subdomain: `eventpilot-saas.workers.dev`.
+- Intended application origin: `https://eventpilot-api.eventpilot-saas.workers.dev`. This URL is not live until the Worker is deployed and verified.
 - The D1 binding for `eventpilot-db` is configured in `apps/api/wrangler.toml` with the database ID supplied during setup.
 - Remote migrations are a separate manual workflow. They are never automatically applied during application deployment.
 - The repository configuration does not prove that secrets are configured, migrations have been applied, or the Worker is deployed.
@@ -17,13 +20,13 @@ Before deployment, verify the following in the intended Cloudflare account.
 
 ### Worker variables (non-secret)
 
-Set these under the Worker settings. Use the exact origin, without a trailing path:
+The checked-in Wrangler configuration now declares these values:
 
 - `APP_ENV=production`
-- `APP_ORIGIN=https://eventpilot-api.<your-subdomain>.workers.dev`
-- `AUTH_BASE_URL=https://eventpilot-api.<your-subdomain>.workers.dev`
+- `APP_ORIGIN=https://eventpilot-api.eventpilot-saas.workers.dev`
+- `AUTH_BASE_URL=https://eventpilot-api.eventpilot-saas.workers.dev`
 
-Replace the example origin with the actual Worker origin. If a custom domain is selected later, update both values to that exact HTTPS origin.
+The origin must match the actual Worker HTTPS origin exactly, without a trailing path. If a custom domain is selected later, update both values and the Wrangler configuration to that exact HTTPS origin.
 
 ### Worker secret
 
