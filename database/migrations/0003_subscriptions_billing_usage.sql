@@ -1,5 +1,5 @@
 -- EventPilot SaaS plans, organization subscriptions, simulated billing, and usage.
-PRAGMA foreign_keys = ON;
+-- D1 enforces foreign keys by default; PRAGMA foreign_keys cannot be toggled per migration.
 
 CREATE TABLE IF NOT EXISTS subscription_plans (
   id TEXT PRIMARY KEY NOT NULL,
