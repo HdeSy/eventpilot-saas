@@ -19,7 +19,7 @@ function createDatabase(role: string | null) {
           calls.push(sql);
           return { results: [] };
         },
-        run: async () => ({ meta: { changes: 0 } }),
+        run: async () => ({ meta: { changes: 1 } }),
       };
       return statement;
     },
@@ -54,6 +54,43 @@ describe('organization event authorization', () => {
     expect(response.status).toBe(404);
     expect(database.calls).toHaveLength(1);
     expect(database.calls[0]).toContain('organization_id = ? AND user_id = ?');
+  });
+
+  it('does not expose participant personal information to a regular organization member', async () => {
+    const app = createApp();
+    const database = createDatabase('member');
+    const response = await app.request('/api/v1/organizations/org-1/participants', {}, {
+      APP_ENV: 'test',
+      DB: database as unknown as D1Database,
+    });
+    expect(response.status).toBe(403);
+    expect(database.calls).toHaveLength(1);
+  });
+
+  it('allows an organization manager to view only their tenant participant list', async () => {
+    const app = createApp();
+    const database = createDatabase('owner');
+    const response = await app.request('/api/v1/organizations/org-1/participants', {}, {
+      APP_ENV: 'test',
+      DB: database as unknown as D1Database,
+    });
+    expect(response.status).toBe(200);
+    expect(database.calls.some((sql) => sql.includes('e.organization_id = ?'))).toBe(true);
+  });
+
+  it('allows an organization manager to update a participant review status', async () => {
+    const app = createApp();
+    const database = createDatabase('owner');
+    const response = await app.request('/api/v1/organizations/org-1/participants/registration-1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'confirmed' }),
+    }, {
+      APP_ENV: 'test',
+      DB: database as unknown as D1Database,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updated: true, status: 'confirmed' });
   });
 
   it('denies event creation to a tenant member without a manager role', async () => {

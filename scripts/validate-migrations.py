@@ -15,8 +15,8 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 5:
-    fail(f"expected 5 numbered migrations, found {len(files)}")
+if len(files) != 6:
+    fail(f"expected 6 numbered migrations, found {len(files)}")
 
 for migration in files:
     try:
@@ -109,6 +109,14 @@ actual_tables = {row[0] for row in db.execute(
 missing = sorted(required_tables - actual_tables)
 if missing:
     fail(f"missing tables: {', '.join(missing)}")
+
+registration_columns = {row[1]: row for row in db.execute('PRAGMA table_info("event_registrations")')}
+if "status" not in registration_columns or registration_columns["status"][4] != "'pending'":
+    fail("event_registrations.status must default to pending")
+registration_sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='event_registrations'").fetchone()[0]
+for required_status in ("pending", "confirmed", "rejected", "waitlisted"):
+    if required_status not in registration_sql:
+        fail(f"event_registrations status constraint missing {required_status!r}")
 
 plans = db.execute("SELECT code FROM subscription_plans ORDER BY code").fetchall()
 if [row[0] for row in plans] != ["free", "premium", "standard"]:

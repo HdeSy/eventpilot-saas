@@ -30,7 +30,7 @@ function createDatabase() {
           if (sql.includes('SELECT COUNT(*) AS total FROM event_registrations')) return { total: 0 };
           if (sql.includes('FROM event_registrations r INNER JOIN events e')) return {
             full_name: 'Test Participant', email: 'participant@example.com', affiliation: 'Test University',
-            category: 'Bachelor', team_name: 'Team A', status: 'confirmed',
+            category: 'Bachelor', team_name: 'Team A', status: 'pending',
             registered_at: '2026-12-12T00:00:00.000Z', event_title: 'Public Test Event',
           };
           return null;
@@ -75,7 +75,7 @@ describe('public event registration API', () => {
     expect(registration.status).toBe(201);
     const registrationBody = await registration.json() as { registration: { reference: string; status: string } };
     expect(registrationBody.registration.reference).toHaveLength(36);
-    expect(registrationBody.registration.status).toBe('confirmed');
+    expect(registrationBody.registration.status).toBe('pending');
 
     const lookup = await app.request(
       `/api/v1/public/events/public-test-event/registration/${registrationBody.registration.reference}`,

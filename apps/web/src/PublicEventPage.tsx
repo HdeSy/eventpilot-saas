@@ -115,8 +115,8 @@ export default function PublicEventPage({ slug }: { slug: string }) {
           </section>
 
           {success ? <section className="public-card public-confirmation">
-            <div className="public-success-mark">✓</div><span className="section-kicker">REGISTRATION CONFIRMED</span>
-            <h2>You're on the list, {success.fullName}!</h2><p>Your registration for <strong>{success.eventTitle}</strong> has been recorded. Keep this reference number to look up your registration later.</p>
+            <div className="public-success-mark">✓</div><span className="section-kicker">REGISTRATION SUBMITTED</span>
+            <h2>You're on the list, {success.fullName}!</h2><p>Your registration for <strong>{success.eventTitle}</strong> has been received and is <strong>pending organizer review</strong>. You will be confirmed only after the organizer approves it. Keep this reference number to look up your registration later.</p>
             <div className="reference-box"><small>YOUR REGISTRATION REFERENCE</small><strong>{success.reference}</strong><button className="button button-outline" type="button" onClick={() => navigator.clipboard?.writeText(success.reference ?? '')}>Copy reference</button></div>
             <button className="text-button" onClick={() => { setSuccess(null); setForm({ fullName: '', email: '', contactNumber: '', affiliation: '', category: '', teamName: '' }); }}>Back to event page</button>
           </section> : <div className="public-columns">
@@ -134,7 +134,7 @@ export default function PublicEventPage({ slug }: { slug: string }) {
             </section>
             <aside className="public-card public-side-card"><span className="section-kicker">ALREADY REGISTERED?</span><h2>Find your registration</h2><p className="muted">Enter the reference number you received after registering.</p>
               <form onSubmit={findRegistration} className="public-form"><label>Registration reference<input required minLength={16} maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Paste your reference number" /></label><button className="button button-outline button-wide" disabled={busy}>{busy ? 'Searching…' : 'Look up registration'}</button></form>
-              {lookupResult && <div className="lookup-result"><strong>{lookupResult.fullName}</strong><span>{lookupResult.eventTitle}</span><span>Status: {lookupResult.status}</span><small>Registered {formatDate(lookupResult.registeredAt)}</small></div>}
+              {lookupResult && <div className="lookup-result"><strong>{lookupResult.fullName}</strong><span>{lookupResult.eventTitle}</span><span>Status: {lookupResult.status === 'pending' ? 'Pending organizer review' : lookupResult.status === 'confirmed' ? 'Confirmed' : lookupResult.status === 'rejected' ? 'Rejected' : 'Waitlisted'}</span><small>Registered {formatDate(lookupResult.registeredAt)}</small></div>}
             </aside>
           </div>}
         </> : <section className="public-card public-not-found"><span className="section-kicker">EVENT NOT AVAILABLE</span><h1>This event page is unavailable</h1><p>It may be unpublished, outside its registration period, or the link may be incorrect. Please contact the event organizer for assistance.</p><a className="button button-outline" href="/">Go to EventPilot</a></section>}
