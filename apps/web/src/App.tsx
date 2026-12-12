@@ -120,8 +120,12 @@ function DashboardApp() {
     if (!organizationId) return;
     loadEvents(organizationId).catch((err: Error) => setError(err.message));
     loadBilling(organizationId);
-    loadParticipants(organizationId).catch((err: Error) => setError(err.message));
-  }, [organizationId, loadEvents, loadBilling, loadParticipants]);
+    if (selectedOrganization && ['owner', 'admin', 'event_manager'].includes(selectedOrganization.role ?? '')) {
+      loadParticipants(organizationId).catch((err: Error) => setError(err.message));
+    } else {
+      setParticipants([]);
+    }
+  }, [organizationId, selectedOrganization, loadEvents, loadBilling, loadParticipants]);
 
   async function handleAuth(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
