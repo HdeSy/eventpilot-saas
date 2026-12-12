@@ -1,0 +1,53 @@
+name: Resolve and pin dependencies
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "apps/api/package.json"
+      - ".github/workflows/resolve-dependencies.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    if: ${{ !hashFiles('package-lock.json') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Generate workspace lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Pin Better Auth to the resolved version
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const resolved = lock.packages?.['node_modules/better-auth']?.version;
+          if (!resolved) throw new Error('Better Auth was not resolved in package-lock.json');
+          const path = 'apps/api/package.json';
+          const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+          pkg.dependencies['better-auth'] = resolved;
+          fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+          console.log('Pinned better-auth to', resolved);
+          NODE
+          npm install --package-lock-only --ignore-scripts
+      - name: Commit reproducible dependency lock
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json apps/api/package.json
+          if git diff --cached --quiet; then
+            echo "No dependency lock changes."
+          else
+            git commit -m "build(deps): pin Better Auth and add npm lockfile"
+            git push
+          fi
