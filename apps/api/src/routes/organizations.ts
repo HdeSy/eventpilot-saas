@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
+import { effectiveSubscription } from '../lib/billing';
 
 const createOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -71,6 +72,17 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
     return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may invite members.' } }, 403);
   }
 
+  const subscription = await effectiveSubscription(db, organizationId);
+  const memberLimit = Number(subscription?.max_members ?? 3);
+  const memberCount = await db.prepare('SELECT COUNT(*) AS total FROM organization_members WHERE organization_id=?')
+    .bind(organizationId).first<{ total: number }>();
+  const pendingCount = await db.prepare(`SELECT COUNT(*) AS total FROM organization_invitations
+    WHERE organization_id=? AND accepted_at IS NULL AND expires_at > ?`)
+    .bind(organizationId, new Date().toISOString()).first<{ total: number }>();
+  if (memberLimit !== -1 && Number(memberCount?.total ?? 0) + Number(pendingCount?.total ?? 0) >= memberLimit) {
+    return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its member limit. Upgrade the subscription to invite more members.' } }, 403);
+  }
+
   const parsed = inviteSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
   const organization = await db.prepare('SELECT name FROM organizations WHERE id = ?')
@@ -117,6 +129,18 @@ organizationRoutes.post('/invitations/accept', async (c) => {
   }
   if (invitation.email.toLowerCase() !== user.email.toLowerCase()) {
     return c.json({ error: { code: 'INVITATION_EMAIL_MISMATCH', message: 'Sign in using the email address that received the invitation.' } }, 403);
+  }
+
+  const existingMember = await db.prepare('SELECT id FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(invitation.organization_id, user.id).first<{ id: string }>();
+  if (!existingMember) {
+    const subscription = await effectiveSubscription(db, invitation.organization_id);
+    const memberLimit = Number(subscription?.max_members ?? 3);
+    const memberCount = await db.prepare('SELECT COUNT(*) AS total FROM organization_members WHERE organization_id=?')
+      .bind(invitation.organization_id).first<{ total: number }>();
+    if (memberLimit !== -1 && Number(memberCount?.total ?? 0) >= memberLimit) {
+      return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'The organization has reached its member limit. Ask an organization admin to upgrade the subscription.' } }, 403);
+    }
   }
 
   const now = new Date().toISOString();
