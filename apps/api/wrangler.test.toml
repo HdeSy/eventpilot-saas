@@ -1,0 +1,9 @@
+# Disposable test database only. Never use this configuration for production deployment.
+name = "eventpilot-api-test"
+compatibility_date = "2026-12-12"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "eventpilot-test"
+database_id = "8041e888-6f89-488e-a355-d41145a59525"
+migrations_dir = "../../database/migrations"
