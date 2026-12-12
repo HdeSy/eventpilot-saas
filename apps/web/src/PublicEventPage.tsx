@@ -59,7 +59,6 @@ export default function PublicEventPage({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<Registration | null>(null);
-  const [lookup, setLookup] = useState(false);
   const [reference, setReference] = useState('');
   const [lookupResult, setLookupResult] = useState<Registration | null>(null);
   const [form, setForm] = useState({
@@ -112,7 +111,7 @@ export default function PublicEventPage({ slug }: { slug: string }) {
             <span className="section-kicker">{event.eventType.replace(/_/g, ' ').toUpperCase()}</span>
             <h1>{event.title}</h1>
             {event.description && <p>{event.description}</p>}
-            <div className="public-event-meta"><span>◷ {formatDate(event.startsAt)}</span><span>⌖ {event.venue || 'Venue to be announced'}</span><span>↗ {event.remainingSlots === null ? 'Open capacity' : `${event.remainingSlots} slot(s) remaining`}</span></div>
+            <div className="public-event-meta"><span>◷ {formatDate(event.startsAt)} – {formatDate(event.endsAt)}</span><span>⌖ {event.venue || 'Venue to be announced'}</span><span>↗ {event.remainingSlots === null ? 'Open capacity' : `${event.remainingSlots} slot(s) remaining`}</span></div>
           </section>
 
           {success ? <section className="public-card public-confirmation">
