@@ -55,7 +55,7 @@ app.use(
 
 app.get('/health/live', (c) => c.json({ status: 'ok', application: 'eventpilot-api', requestId: c.get('requestId'), timestamp: new Date().toISOString() }));
 
-app.get('/health/ready', async (c) => {
+const readinessHandler = async (c: Parameters<Parameters<typeof app.get>[1]>[0]) => {
   if (!c.env.DB) return c.json({ status: 'not_ready', application: 'eventpilot-api', database: 'not_configured', requestId: c.get('requestId'), timestamp: new Date().toISOString() }, 503);
   try {
     await c.env.DB.prepare('SELECT 1 AS ok').first();
@@ -63,9 +63,9 @@ app.get('/health/ready', async (c) => {
   } catch {
     return c.json({ status: 'not_ready', application: 'eventpilot-api', database: 'error', requestId: c.get('requestId'), timestamp: new Date().toISOString() }, 503);
   }
-});
-
-app.get('/health', (c) => c.redirect('/health/ready', 307));
+};
+app.get('/health/ready', readinessHandler);
+app.get('/health', readinessHandler);
 
 app.use('/api/auth/*', rateLimit({ scope: 'auth', limit: 10, windowSeconds: 60 }));
 app.use('/api/v1/public/events/*/register', rateLimit({ scope: 'public-registration', limit: 5, windowSeconds: 600 }));
