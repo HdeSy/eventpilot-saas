@@ -1,12 +1,12 @@
 # Performance, monitoring, backup, and recovery runbook
 
-**Status:** Operational procedures prepared; live Cloudflare checks and recovery drills are pending because no production D1 database is configured in this repository.
+**Status:** Operational procedures prepared; live Cloudflare checks and recovery drills are pending. The Wrangler configuration contains a D1 binding for `eventpilot-db`, but repository configuration alone does not prove that remote migrations have been applied or that the deployed Worker can reach the database.
 
 ## 1. Health endpoints
 
 - `GET /health/live` reports whether the Worker process can serve requests. It does not prove database availability.
 - `GET /health/ready` checks the configured D1 binding with `SELECT 1`. It returns HTTP 200 only when D1 is reachable and HTTP 503 when D1 is missing or unavailable.
-- `GET /health` redirects to `/health/ready` for backward compatibility.
+- `GET /health` is a readiness alias.
 
 Use `/health/live` for process liveness and `/health/ready` for dependency readiness. Do not use a liveness check to conclude that the application can serve database-backed requests.
 
@@ -39,15 +39,15 @@ GET /api/v1/organizations/ORG_ID/events?limit=25&offset=0
 ## 4. Manual D1 backup (Wrangler)
 
 Before any production migration or destructive maintenance:
-1. Confirm the intended Cloudflare account and database name.
+1. Confirm the intended Cloudflare account and database name/ID.
 2. Export a full schema-and-data SQL backup.
 3. Store it in an access-controlled location outside the Git repository.
 4. Record the export time, database name, operator, and file checksum.
 5. Never attach a real-data backup to an issue or public repository.
 
-Example command (replace the placeholder with the actual configured database name):
+Example command:
 ```bash
-npx wrangler d1 export <DATABASE_NAME> --remote --output=./secure-backups/eventpilot-YYYYMMDD-HHmm.sql
+npx wrangler d1 export eventpilot-db --remote --output=./secure-backups/eventpilot-YYYYMMDD-HHmm.sql
 ```
 
 Run exports during a low-traffic window: Cloudflare notes that an export blocks other requests to the database while it runs. Do not commit the resulting SQL file. The export includes sensitive data if the database contains any.
@@ -58,12 +58,12 @@ Run exports during a low-traffic window: Cloudflare notes that an export blocks 
 
 Inspect available bookmarks:
 ```bash
-npx wrangler d1 time-travel info <DATABASE_NAME>
+npx wrangler d1 time-travel info eventpilot-db
 ```
 
 A point-in-time restore overwrites the database and cancels in-flight queries. It is destructive. Get explicit approval, record the current bookmark, and validate the target timestamp before running:
 ```bash
-npx wrangler d1 time-travel restore <DATABASE_NAME> --timestamp=<RFC3339_TIMESTAMP>
+npx wrangler d1 time-travel restore eventpilot-db --timestamp=<RFC3339_TIMESTAMP>
 ```
 
 **SQL export restore:** Import a backup into a separate empty test database first:
@@ -75,7 +75,7 @@ Do not restore a full export over a live database without a reviewed recovery pl
 
 ## 6. Recovery drill checklist
 
-The following drill is required before production use and must be performed on a disposable D1 database:
+The following drill is required before production use and must be performed on disposable D1 databases:
 - [ ] Create a test database and apply all migrations in order.
 - [ ] Insert generated demo organization, event, and registration records.
 - [ ] Export the database and calculate a checksum.
@@ -99,8 +99,8 @@ No restore drill has been run yet. This checklist is a procedure, not proof of s
 
 ## 8. Current limitations
 
-- The D1 binding is still a commented placeholder; no database has been created or connected.
-- Migrations 0001–0005 have not been applied to a remote database.
+- Wrangler has a D1 binding configured for `eventpilot-db`; remote connectivity has not yet been verified from a deployed Worker.
+- Migrations 0001–0005 have not been confirmed as applied to the remote database.
 - No external uptime monitor or alert destination has been configured.
 - No live load test, production latency baseline, backup export, or restore drill has been performed.
 - There is no automated off-site backup schedule yet. A scheduled export to R2 or another protected destination can be designed after storage and retention requirements are approved.
