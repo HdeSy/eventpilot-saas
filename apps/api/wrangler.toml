@@ -1,0 +1,9 @@
+name = "eventpilot-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-09"
+
+[vars]
+APP_ENV = "development"
+
+# D1 and R2 bindings will be added after their resources are created
+# and their identifiers are verified in the Cloudflare account.
