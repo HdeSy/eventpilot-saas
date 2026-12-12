@@ -1,9 +1,16 @@
 name = "eventpilot-api"
 main = "src/index.ts"
 compatibility_date = "2025-01-09"
+compatibility_flags = ["nodejs_compat"]
 
 [vars]
 APP_ENV = "development"
+APP_ORIGIN = "http://localhost:5173"
 
-# D1 and R2 bindings will be added after their resources are created
-# and their identifiers are verified in the Cloudflare account.
+# Bind the actual D1 database only after it has been created in the
+# intended Cloudflare account. Never invent or commit a database ID.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "eventpilot-db"
+# database_id = "REPLACE_WITH_REAL_DATABASE_ID"
+# migrations_dir = "../../database/migrations"
