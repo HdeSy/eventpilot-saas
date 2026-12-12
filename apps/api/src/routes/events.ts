@@ -271,7 +271,7 @@ publicEventRoutes.post('/:slug/register', async (c) => {
     // from both passing a separate COUNT check and oversubscribing the event.
     const inserted = await db(c).prepare(`INSERT INTO event_registrations
       (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
-      SELECT ?, e.id, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?
+      SELECT ?, e.id, ?, ?, ?, ?, ?, ?, ?, 'pending', ?
       FROM events e
       WHERE e.id = ? AND e.status = 'published'
         AND (e.registration_opens_at IS NULL OR e.registration_opens_at <= ?)
