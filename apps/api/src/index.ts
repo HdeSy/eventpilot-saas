@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
 import { secureHeaders } from 'hono/secure-headers';
 import { createAuth } from './lib/auth';
 import { requireSession } from './middleware/session';
@@ -34,7 +33,11 @@ app.use('*', async (c, next) => {
   c.header('x-request-id', requestId);
 });
 
-app.use('*', logger());
+app.use('*', async (c, next) => {
+  const startedAt = performance.now();
+  await next();
+  console.log(JSON.stringify({ level: 'info', event: 'http_request', requestId: c.get('requestId'), method: c.req.method, path: new URL(c.req.url).pathname, status: c.res.status, durationMs: Math.round((performance.now() - startedAt) * 100) / 100, timestamp: new Date().toISOString() }));
+});
 app.use('*', secureHeaders());
 app.use(
   '/api/*',
@@ -50,26 +53,19 @@ app.use(
   }),
 );
 
-app.get('/health', async (c) => {
-  let database: 'connected' | 'not_configured' | 'error' = 'not_configured';
-  if (c.env.DB) {
-    try {
-      await c.env.DB.prepare('SELECT 1 AS ok').first();
-      database = 'connected';
-    } catch {
-      database = 'error';
-    }
+app.get('/health/live', (c) => c.json({ status: 'ok', application: 'eventpilot-api', requestId: c.get('requestId'), timestamp: new Date().toISOString() }));
+
+app.get('/health/ready', async (c) => {
+  if (!c.env.DB) return c.json({ status: 'not_ready', application: 'eventpilot-api', database: 'not_configured', requestId: c.get('requestId'), timestamp: new Date().toISOString() }, 503);
+  try {
+    await c.env.DB.prepare('SELECT 1 AS ok').first();
+    return c.json({ status: 'ready', application: 'eventpilot-api', database: 'connected', requestId: c.get('requestId'), timestamp: new Date().toISOString() });
+  } catch {
+    return c.json({ status: 'not_ready', application: 'eventpilot-api', database: 'error', requestId: c.get('requestId'), timestamp: new Date().toISOString() }, 503);
   }
-  const healthy = database !== 'error';
-  return c.json({
-    status: healthy ? 'ok' : 'degraded',
-    application: 'eventpilot-api',
-    environment: c.env.APP_ENV || 'unknown',
-    database,
-    requestId: c.get('requestId'),
-    timestamp: new Date().toISOString(),
-  }, healthy ? 200 : 503);
 });
+
+app.get('/health', (c) => c.redirect('/health/ready', 307));
 
 app.use('/api/auth/*', rateLimit({ scope: 'auth', limit: 10, windowSeconds: 60 }));
 app.use('/api/v1/public/events/*/register', rateLimit({ scope: 'public-registration', limit: 5, windowSeconds: 600 }));
@@ -98,7 +94,7 @@ app.notFound((c) =>
 );
 
 app.onError((error, c) => {
-  console.error('Unhandled API error', { requestId: c.get('requestId'), message: error.message });
+  console.error(JSON.stringify({ level: 'error', event: 'unhandled_api_error', requestId: c.get('requestId'), errorName: error.name, message: error.message, timestamp: new Date().toISOString() }));
   return c.json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred.' } }, 500);
 });
 
