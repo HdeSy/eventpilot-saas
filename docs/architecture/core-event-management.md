@@ -23,7 +23,7 @@ Public:
 - All event SQL is parameterized and every organization operation verifies membership in that exact organization.
 - Only owner, admin, and event_manager roles may create/update/delete events; any member may view their organization's events.
 - Public routes expose only published events whose registration window is open. Registration lookup does not expose records by sequential ID.
-- D1 writes use uniqueness constraints to prevent duplicate event slugs and duplicate participant email registrations.
+- D1 enforces globally unique event slugs because public event URLs resolve by slug without an organization prefix; participant email registrations are unique per event.
 - Capacity checks are a basic pre-insert guard; high-concurrency oversubscription protection and rate limiting are part of Prompt 7.
 - Email notifications, QR attendance, team rosters, judging/scoring, certificates, and UI are later phases.
 - This is not deploy-ready until D1 is configured, migrations are applied, and integration/security tests run.
