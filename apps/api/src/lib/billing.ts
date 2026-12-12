@@ -34,10 +34,14 @@ export function periodKey(date = new Date()) {
 }
 
 export function periodEnd(start: Date, cycle: BillingCycle) {
-  const end = new Date(start);
-  if (cycle === 'annual') end.setUTCFullYear(end.getUTCFullYear() + 1);
-  else end.setUTCMonth(end.getUTCMonth() + 1);
-  return end;
+  const target = new Date(start);
+  const originalDay = target.getUTCDate();
+  target.setUTCDate(1);
+  if (cycle === 'annual') target.setUTCFullYear(target.getUTCFullYear() + 1);
+  else target.setUTCMonth(target.getUTCMonth() + 1);
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(originalDay, lastDay));
+  return target;
 }
 
 export async function effectiveSubscription(db: D1Database, organizationId: string) {
