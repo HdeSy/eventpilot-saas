@@ -60,5 +60,6 @@ jobs:
             echo "No dependency lock changes."
           else
             git commit -m "build(deps): pin Better Auth and add npm lockfile"
+            git pull --rebase origin main
             git push
           fi
