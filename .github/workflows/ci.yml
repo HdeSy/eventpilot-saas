@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Validate D1 migrations against SQLite
+        run: python3 scripts/validate-migrations.py
       - name: Dependency audit report
         run: |
           npm audit --json > /tmp/npm-audit.json || true
