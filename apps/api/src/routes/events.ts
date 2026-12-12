@@ -102,6 +102,7 @@ eventRoutes.get('/organizations/:organizationId/participants', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot view participant personal information in this organization.' } }, 403);
   const rawLimit = Number(c.req.query('limit') ?? 100);
   const rawOffset = Number(c.req.query('offset') ?? 0);
   if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || !Number.isSafeInteger(rawOffset) || rawOffset < 0) {
