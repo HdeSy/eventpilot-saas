@@ -36,13 +36,19 @@ organizationRoutes.post('/', async (c) => {
   const db = getDb(c);
   const user = c.get('user');
   const id = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
+  const trialEndsAt = new Date(nowDate.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString();
   try {
     await db.batch([
       db.prepare('INSERT INTO organizations (id, name, slug, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(id, parsed.data.name, parsed.data.slug, user.id, now, now),
       db.prepare('INSERT INTO organization_members (id, organization_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)')
         .bind(crypto.randomUUID(), id, user.id, 'owner', now),
+      db.prepare(`INSERT INTO organization_subscriptions
+        (id, organization_id, plan_id, status, billing_cycle, trial_started_at, trial_ends_at, current_period_start, current_period_end, created_at, updated_at)
+        VALUES (?, ?, 'plan_standard', 'trialing', 'monthly', ?, ?, ?, ?, ?, ?)`)
+        .bind(crypto.randomUUID(), id, now, trialEndsAt, now, trialEndsAt, now, now),
     ]);
   } catch (error) {
     if (error instanceof Error && error.message.includes('UNIQUE')) {
@@ -50,7 +56,7 @@ organizationRoutes.post('/', async (c) => {
     }
     throw error;
   }
-  return c.json({ organization: { id, ...parsed.data, role: 'owner', createdAt: now } }, 201);
+  return c.json({ organization: { id, ...parsed.data, role: 'owner', createdAt: now, subscription: { plan: 'standard', status: 'trialing', trialEndsAt } } }, 201);
 });
 
 organizationRoutes.post('/:organizationId/invitations', async (c) => {
