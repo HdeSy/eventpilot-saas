@@ -46,11 +46,16 @@ jobs:
           console.log('Pinned better-auth to', resolved);
           NODE
           npm install --package-lock-only --ignore-scripts
+      - name: Generate Better Auth SQLite schema from pinned configuration
+        run: |
+          npm ci
+          mkdir -p database/generated
+          npx --yes auth@1.7.30 generate --adapter drizzle --dialect sqlite --config apps/api/src/lib/auth.schema.ts --output database/generated/better-auth.schema.ts --yes
       - name: Commit reproducible dependency lock
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json apps/api/package.json
+          git add package-lock.json apps/api/package.json database/generated/better-auth.schema.ts
           if git diff --cached --quiet; then
             echo "No dependency lock changes."
           else
