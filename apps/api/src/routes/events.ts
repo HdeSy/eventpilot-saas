@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
+import { effectiveSubscription } from '../lib/billing';
 
 const eventTypes = ['seminar', 'conference', 'academic', 'sports', 'competition', 'training', 'government', 'cultural', 'organizational', 'other'] as const;
 const eventFields = z.object({
@@ -186,6 +187,16 @@ publicEventRoutes.post('/:slug/register', async (c) => {
   const parsed = registrationSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
   const email = parsed.data.email.toLowerCase();
+  const subscription = await effectiveSubscription(db(c), String(row.organization_id));
+  const registrationLimit = Number(subscription?.registrations_per_month ?? 100);
+  const month = now.slice(0, 7);
+  const monthlyUsage = await db(c).prepare(`SELECT COUNT(*) AS total
+    FROM event_registrations r INNER JOIN events e ON e.id = r.event_id
+    WHERE e.organization_id = ? AND substr(r.registered_at, 1, 7) = ?`)
+    .bind(row.organization_id, month).first<{ total: number }>();
+  if (registrationLimit !== -1 && Number(monthlyUsage?.total ?? 0) >= registrationLimit) {
+    return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its monthly registration limit. Upgrade the subscription to accept more registrations.' } }, 403);
+  }
   const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status = 'confirmed'")
     .bind(row.id).first<{ total: number }>();
   if (row.capacity !== null && Number(count?.total ?? 0) >= Number(row.capacity)) {
@@ -196,11 +207,18 @@ publicEventRoutes.post('/:slug/register', async (c) => {
   const referenceHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   const id = crypto.randomUUID();
   try {
-    await db(c).prepare(`INSERT INTO event_registrations
-      (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`)
-      .bind(id, row.id, parsed.data.fullName, email, parsed.data.contactNumber, parsed.data.affiliation,
-        parsed.data.category, parsed.data.teamName, referenceHash, now).run();
+    await db(c).batch([
+      db(c).prepare(`INSERT INTO event_registrations
+        (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`)
+        .bind(id, row.id, parsed.data.fullName, email, parsed.data.contactNumber, parsed.data.affiliation,
+          parsed.data.category, parsed.data.teamName, referenceHash, now),
+      db(c).prepare(`INSERT INTO usage_counters (id, organization_id, metric, period_key, quantity, updated_at)
+        VALUES (?, ?, 'registrations', ?, 1, ?)
+        ON CONFLICT(organization_id, metric, period_key)
+        DO UPDATE SET quantity = usage_counters.quantity + 1, updated_at = excluded.updated_at`)
+        .bind(crypto.randomUUID(), row.organization_id, month, now),
+    ]);
   } catch (error) {
     if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'ALREADY_REGISTERED', message: 'This email is already registered for the event.' } }, 409);
     throw error;
