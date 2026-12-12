@@ -1,0 +1,142 @@
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import type { Bindings, Variables } from '../index';
+import { effectiveSubscription, periodEnd, publicPlan, type BillingCycle, type PlanRow } from '../lib/billing';
+
+type BillingContext = Context<{ Bindings: Bindings; Variables: Variables }>;
+export const planRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+export const billingRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+function db(c: BillingContext) {
+  if (!c.env.DB) throw new Error('D1 database binding is not configured.');
+  return c.env.DB;
+}
+async function membership(c: BillingContext, organizationId: string) {
+  return db(c).prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, c.get('user').id).first<{ role: string }>();
+}
+function canBill(role: string) {
+  return ['owner', 'admin'].includes(role);
+}
+
+planRoutes.get('/', async (c) => {
+  const plans = await db(c).prepare('SELECT * FROM subscription_plans WHERE is_active=1 ORDER BY monthly_price_php')
+    .all<PlanRow>();
+  return c.json({ currency: 'PHP', plans: plans.results.map(publicPlan) });
+});
+
+billingRoutes.get('/:organizationId/subscription', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  if (!await membership(c, organizationId)) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const subscription = await effectiveSubscription(db(c), organizationId);
+  if (!subscription) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'No subscription is configured.' } }, 404);
+  return c.json({ subscription });
+});
+
+billingRoutes.get('/:organizationId/usage', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  if (!await membership(c, organizationId)) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const subscription = await effectiveSubscription(db(c), organizationId);
+  if (!subscription) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'No subscription is configured.' } }, 404);
+  const month = new Date().toISOString().slice(0, 7);
+  const [members, registrations, counters] = await Promise.all([
+    db(c).prepare('SELECT COUNT(*) AS total FROM organization_members WHERE organization_id=?').bind(organizationId).first<{ total: number }>(),
+    db(c).prepare(`SELECT COUNT(*) AS total FROM event_registrations r JOIN events e ON e.id=r.event_id
+      WHERE e.organization_id=? AND substr(r.registered_at,1,7)=?`).bind(organizationId, month).first<{ total: number }>(),
+    db(c).prepare('SELECT metric, period_key, quantity FROM usage_counters WHERE organization_id=? ORDER BY period_key DESC').bind(organizationId).all(),
+  ]);
+  return c.json({
+    period: month,
+    plan: String(subscription.plan_code),
+    usage: {
+      members: { used: Number(members?.total ?? 0), limit: Number(subscription.max_members) },
+      registrations: { used: Number(registrations?.total ?? 0), limit: Number(subscription.registrations_per_month) },
+      storageMb: { used: 0, limit: Number(subscription.storage_mb) },
+      apiCallsToday: { used: 0, limit: Number(subscription.api_calls_per_day) },
+    },
+    counters: counters.results,
+  });
+});
+
+billingRoutes.get('/:organizationId/invoices', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  if (!await membership(c, organizationId)) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const result = await db(c).prepare(
+    'SELECT id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at FROM subscription_invoices WHERE organization_id=? ORDER BY issued_at DESC LIMIT 100',
+  ).bind(organizationId).all();
+  return c.json({ invoices: result.results, currency: 'PHP' });
+});
+
+const checkoutSchema = z.object({
+  planCode: z.enum(['standard', 'premium']),
+  billingCycle: z.enum(['monthly', 'annual']).default('monthly'),
+});
+billingRoutes.post('/:organizationId/checkout', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only owners and admins can manage subscriptions.' } }, 403);
+  const parsed = checkoutSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
+  const database = db(c);
+  const plan = await database.prepare('SELECT * FROM subscription_plans WHERE code=? AND is_active=1')
+    .bind(parsed.data.planCode).first<PlanRow>();
+  if (!plan) return c.json({ error: { code: 'PLAN_NOT_FOUND', message: 'Selected plan is unavailable.' } }, 404);
+  const current = await database.prepare('SELECT id FROM organization_subscriptions WHERE organization_id=?')
+    .bind(organizationId).first<{ id: string }>();
+  if (!current) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'Subscription is not initialized.' } }, 404);
+
+  const now = new Date();
+  const end = periodEnd(now, parsed.data.billingCycle as BillingCycle);
+  const amount = parsed.data.billingCycle === 'annual' ? plan.annual_price_php : plan.monthly_price_php;
+  const invoiceId = crypto.randomUUID();
+  const reference = `SIM-${now.getTime()}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+  const description = `Simulated ${parsed.data.billingCycle} subscription for ${plan.name}`;
+  await database.batch([
+    database.prepare(`UPDATE organization_subscriptions SET plan_id=?, status='active', billing_cycle=?,
+      current_period_start=?, current_period_end=?, trial_started_at=NULL, trial_ends_at=NULL,
+      grace_ends_at=NULL, cancel_at_period_end=0, canceled_at=NULL, updated_at=? WHERE organization_id=?`)
+      .bind(plan.id, parsed.data.billingCycle, now.toISOString(), end.toISOString(), now.toISOString(), organizationId),
+    database.prepare(`INSERT INTO subscription_invoices
+      (id, organization_id, subscription_id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'simulated_paid', ?, ?, ?, ?)`)
+      .bind(invoiceId, organizationId, current.id, plan.code, parsed.data.billingCycle, amount, reference, description, now.toISOString(), now.toISOString()),
+  ]);
+  return c.json({
+    message: 'Simulated checkout completed. No real payment was processed.',
+    paymentMode: 'simulation',
+    subscription: { plan: plan.code, status: 'active', billingCycle: parsed.data.billingCycle, currentPeriodEnd: end.toISOString() },
+    invoice: { id: invoiceId, referenceCode: reference, amountPhp: amount, status: 'simulated_paid' },
+  }, 200);
+});
+
+billingRoutes.post('/:organizationId/cancel', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only owners and admins can manage subscriptions.' } }, 403);
+  const subscription = await effectiveSubscription(db(c), organizationId);
+  if (!subscription) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'Subscription not found.' } }, 404);
+  if (subscription.status === 'trialing') {
+    await db(c).prepare(`UPDATE organization_subscriptions SET plan_id='plan_free', status='canceled',
+      canceled_at=?, cancel_at_period_end=0, updated_at=? WHERE organization_id=?`)
+      .bind(new Date().toISOString(), new Date().toISOString(), organizationId).run();
+    return c.json({ canceled: true, effectiveImmediately: true, plan: 'free' });
+  }
+  if (subscription.status !== 'active') return c.json({ error: { code: 'SUBSCRIPTION_NOT_ACTIVE', message: 'Only an active subscription can be canceled.' } }, 409);
+  await db(c).prepare('UPDATE organization_subscriptions SET cancel_at_period_end=1, updated_at=? WHERE organization_id=?')
+    .bind(new Date().toISOString(), organizationId).run();
+  return c.json({ canceled: true, effectiveImmediately: false, currentPeriodEnd: subscription.current_period_end });
+});
+
+billingRoutes.post('/:organizationId/reactivate', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only owners and admins can manage subscriptions.' } }, 403);
+  const result = await db(c).prepare(`UPDATE organization_subscriptions SET cancel_at_period_end=0, updated_at=?
+    WHERE organization_id=? AND status='active' AND cancel_at_period_end=1`)
+    .bind(new Date().toISOString(), organizationId).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'NOT_REACTIVATABLE', message: 'No scheduled cancellation was found.' } }, 409);
+  return c.json({ reactivated: true });
+});
