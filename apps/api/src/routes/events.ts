@@ -101,7 +101,7 @@ eventRoutes.post('/organizations/:organizationId/events', async (c) => {
       .bind(id, organizationId, v.title, v.slug, v.description, v.eventType, v.venue, v.startsAt, v.endsAt,
         v.registrationOpensAt ?? null, v.registrationClosesAt ?? null, v.capacity ?? null, v.status, c.get('user').id, now, now).run();
   } catch (error) {
-    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'EVENT_SLUG_TAKEN', message: 'This event URL is already used in the organization.' } }, 409);
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'EVENT_SLUG_TAKEN', message: 'This public event URL is already in use.' } }, 409);
     throw error;
   }
   return c.json({ event: { id, organizationId, ...v, createdAt: now, updatedAt: now } }, 201);
