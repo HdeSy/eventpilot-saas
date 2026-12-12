@@ -1,5 +1,3 @@
-import type { D1Database } from '@cloudflare/workers-types';
-
 export type BillingCycle = 'monthly' | 'annual';
 
 export type PlanRow = {
@@ -67,7 +65,7 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
        SET plan_id = 'plan_free', status = 'expired', updated_at = ?
        WHERE organization_id = ? AND status = 'trialing'`,
     ).bind(now.toISOString(), organizationId).run();
-    return { ...row, plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'expired' };
+    return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'expired' };
   }
 
   if (row.status === 'active' && periodEndAt.getTime() <= now.getTime()) {
@@ -76,7 +74,7 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
         `UPDATE organization_subscriptions SET plan_id='plan_free', status='canceled', canceled_at=?, updated_at=?
          WHERE organization_id=? AND status='active'`,
       ).bind(now.toISOString(), now.toISOString(), organizationId).run();
-      return { ...row, plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'canceled' };
+      return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'canceled' };
     }
     const grace = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
     await db.prepare(
@@ -91,7 +89,7 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
       `UPDATE organization_subscriptions SET plan_id='plan_free', status='suspended', updated_at=?
        WHERE organization_id=? AND status='past_due'`,
     ).bind(now.toISOString(), organizationId).run();
-    return { ...row, plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'suspended' };
+    return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'suspended' };
   }
 
   return row;
