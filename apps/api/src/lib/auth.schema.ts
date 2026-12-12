@@ -5,7 +5,7 @@ import { betterAuth } from 'better-auth';
  * SQLite schema. Keep these options aligned with createAuth() in auth.ts.
  * This file is not imported by the Worker at runtime and has no D1 binding.
  */
-export const authSchemaConfig = betterAuth({
+export const auth = betterAuth({
   appName: 'EventPilot',
   emailAndPassword: {
     enabled: true,
