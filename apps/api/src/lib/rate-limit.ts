@@ -48,6 +48,10 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<{ Bindin
     ).first<{ request_count: number }>();
 
     const count = Number(result?.request_count ?? options.limit + 1);
+    // Opportunistically remove expired hashed buckets without storing raw IP addresses.
+    if (crypto.getRandomValues(new Uint8Array(1))[0] === 0) {
+      await c.env.DB.prepare('DELETE FROM request_rate_limits WHERE expires_at <= ?').bind(now).run();
+    }
     c.header('X-RateLimit-Limit', String(options.limit));
     c.header('X-RateLimit-Remaining', String(Math.max(0, options.limit - count)));
     if (count > options.limit) {
