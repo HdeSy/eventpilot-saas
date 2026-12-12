@@ -1,0 +1,211 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { Bindings, Variables } from '../index';
+
+const eventTypes = ['seminar', 'conference', 'academic', 'sports', 'competition', 'training', 'government', 'cultural', 'organizational', 'other'] as const;
+const createEventSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  slug: z.string().trim().toLowerCase().min(3).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  description: z.string().trim().max(10000).default(''),
+  eventType: z.enum(eventTypes),
+  venue: z.string().trim().max(250).default(''),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+  registrationOpensAt: z.string().datetime().nullable().optional(),
+  registrationClosesAt: z.string().datetime().nullable().optional(),
+  capacity: z.number().int().positive().nullable().optional(),
+  status: z.enum(['draft', 'published']).default('draft'),
+}).refine((v) => Date.parse(v.endsAt) > Date.parse(v.startsAt), { path: ['endsAt'], message: 'Event end must be after its start.' })
+  .refine((v) => !v.registrationOpensAt || !v.registrationClosesAt || Date.parse(v.registrationClosesAt) > Date.parse(v.registrationOpensAt), {
+    path: ['registrationClosesAt'], message: 'Registration closing must be after opening.',
+  });
+
+const updateEventSchema = createEventSchema.partial().refine((v) => Object.keys(v).length > 0, 'At least one field is required.');
+const registrationSchema = z.object({
+  fullName: z.string().trim().min(2).max(160),
+  email: z.string().trim().email().max(254),
+  contactNumber: z.string().trim().max(40).default(''),
+  affiliation: z.string().trim().max(160).default(''),
+  category: z.string().trim().max(100).default(''),
+  teamName: z.string().trim().max(160).default(''),
+});
+const referenceSchema = z.string().trim().min(16).max(80);
+
+export const eventRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+export const publicEventRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+function db(c: { env: Bindings }) {
+  if (!c.env.DB) throw new Error('D1 database binding is not configured.');
+  return c.env.DB;
+}
+function canManage(role: string) {
+  return ['owner', 'admin', 'event_manager'].includes(role);
+}
+async function membership(c: Parameters<typeof eventRoutes.get>[1] extends never ? never : any, organizationId: string) {
+  return db(c).prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
+    .bind(organizationId, c.get('user').id).first<{ role: string }>();
+}
+function toEvent(row: Record<string, unknown>) {
+  return {
+    id: row.id, organizationId: row.organization_id, title: row.title, slug: row.slug,
+    description: row.description, eventType: row.event_type, venue: row.venue,
+    startsAt: row.starts_at, endsAt: row.ends_at, registrationOpensAt: row.registration_opens_at,
+    registrationClosesAt: row.registration_closes_at, capacity: row.capacity, status: row.status,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+const eventSelect = `SELECT id, organization_id, title, slug, description, event_type, venue,
+  starts_at, ends_at, registration_opens_at, registration_closes_at, capacity, status, created_at, updated_at
+  FROM events`;
+
+eventRoutes.get('/organizations/:organizationId/events', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const result = await db(c).prepare(`${eventSelect} WHERE organization_id = ? ORDER BY starts_at DESC`)
+    .bind(organizationId).all<Record<string, unknown>>();
+  return c.json({ events: result.results.map(toEvent) });
+});
+
+eventRoutes.post('/organizations/:organizationId/events', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage events in this organization.' } }, 403);
+  const parsed = createEventSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
+  const v = parsed.data;
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  try {
+    await db(c).prepare(`INSERT INTO events
+      (id, organization_id, title, slug, description, event_type, venue, starts_at, ends_at,
+       registration_opens_at, registration_closes_at, capacity, status, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, organizationId, v.title, v.slug, v.description, v.eventType, v.venue, v.startsAt, v.endsAt,
+        v.registrationOpensAt ?? null, v.registrationClosesAt ?? null, v.capacity ?? null, v.status, c.get('user').id, now, now).run();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'EVENT_SLUG_TAKEN', message: 'This event URL is already used in the organization.' } }, 409);
+    throw error;
+  }
+  return c.json({ event: { id, organizationId, ...v, createdAt: now, updatedAt: now } }, 201);
+});
+
+eventRoutes.get('/organizations/:organizationId/events/:eventId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  if (!await membership(c, organizationId)) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const row = await db(c).prepare(`${eventSelect} WHERE organization_id = ? AND id = ?`)
+    .bind(organizationId, c.req.param('eventId')).first<Record<string, unknown>>();
+  if (!row) return c.json({ error: { code: 'EVENT_NOT_FOUND', message: 'Event not found.' } }, 404);
+  return c.json({ event: toEvent(row) });
+});
+
+eventRoutes.patch('/organizations/:organizationId/events/:eventId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage events in this organization.' } }, 403);
+  const parsed = updateEventSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
+  const existing = await db(c).prepare(`${eventSelect} WHERE organization_id = ? AND id = ?`)
+    .bind(organizationId, c.req.param('eventId')).first<Record<string, unknown>>();
+  if (!existing) return c.json({ error: { code: 'EVENT_NOT_FOUND', message: 'Event not found.' } }, 404);
+  const current = {
+    title: existing.title as string, slug: existing.slug as string, description: existing.description as string,
+    eventType: existing.event_type as typeof eventTypes[number], venue: existing.venue as string,
+    startsAt: existing.starts_at as string, endsAt: existing.ends_at as string,
+    registrationOpensAt: existing.registration_opens_at as string | null,
+    registrationClosesAt: existing.registration_closes_at as string | null,
+    capacity: existing.capacity as number | null, status: existing.status as 'draft' | 'published' | 'cancelled' | 'completed',
+  };
+  const merged = { ...current, ...parsed.data };
+  const checked = createEventSchema.safeParse(merged);
+  if (!checked.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: checked.error.flatten() } }, 400);
+  const v = checked.data;
+  const now = new Date().toISOString();
+  try {
+    await db(c).prepare(`UPDATE events SET title=?, slug=?, description=?, event_type=?, venue=?, starts_at=?, ends_at=?,
+      registration_opens_at=?, registration_closes_at=?, capacity=?, status=?, updated_at=?
+      WHERE organization_id=? AND id=?`)
+      .bind(v.title, v.slug, v.description, v.eventType, v.venue, v.startsAt, v.endsAt,
+        v.registrationOpensAt ?? null, v.registrationClosesAt ?? null, v.capacity ?? null, v.status, now,
+        organizationId, c.req.param('eventId')).run();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'EVENT_SLUG_TAKEN', message: 'This event URL is already used in the organization.' } }, 409);
+    throw error;
+  }
+  return c.json({ event: { id: existing.id, organizationId, ...v, createdAt: existing.created_at, updatedAt: now } });
+});
+
+eventRoutes.delete('/organizations/:organizationId/events/:eventId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage events in this organization.' } }, 403);
+  const result = await db(c).prepare('DELETE FROM events WHERE organization_id = ? AND id = ?')
+    .bind(organizationId, c.req.param('eventId')).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'EVENT_NOT_FOUND', message: 'Event not found.' } }, 404);
+  return c.json({ deleted: true });
+});
+
+publicEventRoutes.get('/:slug', async (c) => {
+  const now = new Date().toISOString();
+  const row = await db(c).prepare(`${eventSelect}
+    WHERE slug = ? AND status = 'published' AND (registration_opens_at IS NULL OR registration_opens_at <= ?)
+    AND (registration_closes_at IS NULL OR registration_closes_at > ?)`)
+    .bind(c.req.param('slug'), now, now).first<Record<string, unknown>>();
+  if (!row) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'This event is not available for registration.' } }, 404);
+  const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status = 'confirmed'")
+    .bind(row.id).first<{ total: number }>();
+  const remaining = row.capacity === null ? null : Math.max(0, Number(row.capacity) - Number(count?.total ?? 0));
+  return c.json({ event: { ...toEvent(row), remainingSlots: remaining, registrationOpen: remaining === null || remaining > 0 } });
+});
+
+publicEventRoutes.post('/:slug/register', async (c) => {
+  const now = new Date().toISOString();
+  const row = await db(c).prepare(`${eventSelect}
+    WHERE slug = ? AND status = 'published' AND (registration_opens_at IS NULL OR registration_opens_at <= ?)
+    AND (registration_closes_at IS NULL OR registration_closes_at > ?)`)
+    .bind(c.req.param('slug'), now, now).first<Record<string, unknown>>();
+  if (!row) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'Registration is not open.' } }, 404);
+  const parsed = registrationSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
+  const email = parsed.data.email.toLowerCase();
+  const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status = 'confirmed'")
+    .bind(row.id).first<{ total: number }>();
+  if (row.capacity !== null && Number(count?.total ?? 0) >= Number(row.capacity)) {
+    return c.json({ error: { code: 'EVENT_FULL', message: 'Registration capacity has been reached.' } }, 409);
+  }
+  const reference = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reference));
+  const referenceHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const id = crypto.randomUUID();
+  try {
+    await db(c).prepare(`INSERT INTO event_registrations
+      (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`)
+      .bind(id, row.id, parsed.data.fullName, email, parsed.data.contactNumber, parsed.data.affiliation,
+        parsed.data.category, parsed.data.teamName, referenceHash, now).run();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'ALREADY_REGISTERED', message: 'This email is already registered for the event.' } }, 409);
+    throw error;
+  }
+  return c.json({ registration: { id, reference, eventTitle: row.title, status: 'confirmed', registeredAt: now } }, 201);
+});
+
+publicEventRoutes.get('/:slug/registration/:reference', async (c) => {
+  const reference = referenceSchema.safeParse(c.req.param('reference'));
+  if (!reference.success) return c.json({ error: { code: 'REGISTRATION_NOT_FOUND', message: 'Registration not found.' } }, 404);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reference.data));
+  const referenceHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const result = await db(c).prepare(`SELECT r.full_name, r.email, r.affiliation, r.category, r.team_name, r.status, r.registered_at, e.title AS event_title
+    FROM event_registrations r INNER JOIN events e ON e.id = r.event_id
+    WHERE e.slug = ? AND e.status = 'published' AND r.reference_hash = ?`)
+    .bind(c.req.param('slug'), referenceHash).first<Record<string, unknown>>();
+  if (!result) return c.json({ error: { code: 'REGISTRATION_NOT_FOUND', message: 'Registration not found.' } }, 404);
+  return c.json({ registration: {
+    fullName: result.full_name, email: result.email, affiliation: result.affiliation,
+    category: result.category, teamName: result.team_name, status: result.status,
+    registeredAt: result.registered_at, eventTitle: result.event_title,
+  } });
+});
