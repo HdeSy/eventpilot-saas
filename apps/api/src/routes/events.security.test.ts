@@ -67,6 +67,32 @@ describe('organization event authorization', () => {
     expect(database.calls).toHaveLength(1);
   });
 
+  it('allows an organization manager to view only their tenant participant list', async () => {
+    const app = createApp();
+    const database = createDatabase('owner');
+    const response = await app.request('/api/v1/organizations/org-1/participants', {}, {
+      APP_ENV: 'test',
+      DB: database as unknown as D1Database,
+    });
+    expect(response.status).toBe(200);
+    expect(database.calls).toHaveLength(1);
+  });
+
+  it('allows an organization manager to update a participant review status', async () => {
+    const app = createApp();
+    const database = createDatabase('owner');
+    const response = await app.request('/api/v1/organizations/org-1/participants/registration-1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'confirmed' }),
+    }, {
+      APP_ENV: 'test',
+      DB: database as unknown as D1Database,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updated: true, status: 'confirmed' });
+  });
+
   it('denies event creation to a tenant member without a manager role', async () => {
     const app = createApp();
     const database = createDatabase('member');
