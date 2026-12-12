@@ -40,6 +40,8 @@ jobs:
               }));
             }
           '
+      - name: Enforce dependency security audit
+        run: npm audit --audit-level=moderate
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
