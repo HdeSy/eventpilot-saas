@@ -56,6 +56,17 @@ describe('organization event authorization', () => {
     expect(database.calls[0]).toContain('organization_id = ? AND user_id = ?');
   });
 
+  it('does not expose participant personal information to a regular organization member', async () => {
+    const app = createApp();
+    const database = createDatabase('member');
+    const response = await app.request('/api/v1/organizations/org-1/participants', {}, {
+      APP_ENV: 'test',
+      DB: database as unknown as D1Database,
+    });
+    expect(response.status).toBe(403);
+    expect(database.calls).toHaveLength(1);
+  });
+
   it('denies event creation to a tenant member without a manager role', async () => {
     const app = createApp();
     const database = createDatabase('member');
