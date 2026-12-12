@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   lock:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -23,21 +24,15 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Check whether lockfile is missing
-        id: lock-check
-        run: |
-          if [ ! -f package-lock.json ]; then echo "missing=true" >> "$GITHUB_OUTPUT"; else echo "missing=false" >> "$GITHUB_OUTPUT"; fi
       - name: Generate workspace lockfile
-        if: steps.lock-check.outputs.missing == 'true'
         run: npm install --package-lock-only --ignore-scripts
       - name: Pin Better Auth to the resolved version
-        if: steps.lock-check.outputs.missing == 'true'
         run: |
           node --input-type=commonjs <<'NODE'
           const fs = require('node:fs');
           const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
           const entry = Object.entries(lock.packages ?? {}).find(([path]) => path.endsWith('node_modules/better-auth'));
-const resolved = entry?.[1]?.version;
+          const resolved = entry?.[1]?.version;
           if (!resolved) throw new Error('Better Auth was not resolved in package-lock.json');
           const path = 'apps/api/package.json';
           const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
@@ -46,12 +41,21 @@ const resolved = entry?.[1]?.version;
           console.log('Pinned better-auth to', resolved);
           NODE
           npm install --package-lock-only --ignore-scripts
+      - name: Switch CI to deterministic npm ci
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const path = '.github/workflows/ci.yml';
+          const workflow = fs.readFileSync(path, 'utf8');
+          const updated = workflow.replace('run: npm install\\n', 'run: npm ci\\n');
+          if (updated === workflow && !workflow.includes('run: npm ci\\n')) throw new Error('Could not locate CI dependency install step');
+          fs.writeFileSync(path, updated);
+          NODE
       - name: Commit reproducible dependency lock
-        if: steps.lock-check.outputs.missing == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json apps/api/package.json
+          git add package-lock.json apps/api/package.json .github/workflows/ci.yml
           if git diff --cached --quiet; then
             echo "No dependency lock changes."
           else
