@@ -19,7 +19,7 @@ function createDatabase(role: string | null) {
           calls.push(sql);
           return { results: [] };
         },
-        run: async () => ({ meta: { changes: 0 } }),
+        run: async () => ({ meta: { changes: 1 } }),
       };
       return statement;
     },
@@ -75,7 +75,7 @@ describe('organization event authorization', () => {
       DB: database as unknown as D1Database,
     });
     expect(response.status).toBe(200);
-    expect(database.calls).toHaveLength(1);
+    expect(database.calls.some((sql) => sql.includes('e.organization_id = ?'))).toBe(true);
   });
 
   it('allows an organization manager to update a participant review status', async () => {
