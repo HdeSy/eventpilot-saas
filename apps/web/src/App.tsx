@@ -11,6 +11,8 @@ type EventItem = {
 type Plan = { code: string; name: string; monthlyPricePhp: number; annualPricePhp: number;
   maxMembers: number; registrationsPerMonth: number; storageMb: number; apiCallsPerDay: number };
 type ApiError = { error?: { message?: string; code?: string } };
+type Subscription = { plan_code: string; plan_name: string; status: string; billing_cycle: string; trial_ends_at: string | null; current_period_end: string; cancel_at_period_end: number };
+type Invoice = { id: string; plan_code: string; billing_cycle: string; amount_php: number; status: string; reference_code: string; description: string; issued_at: string; paid_at: string | null };
 type Participant = { id: string; fullName: string; email: string; contactNumber: string; affiliation: string; category: string; teamName: string; status: 'pending' | 'confirmed' | 'rejected' | 'waitlisted'; registeredAt: string; eventId: string; eventTitle: string };
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
@@ -42,6 +44,9 @@ function DashboardApp() {
   const [participantSearch, setParticipantSearch] = useState('');
   const [plans, setPlans] = useState<Plan[]>([]);
   const [usage, setUsage] = useState<{ plan: string; usage: Record<string, { used: number; limit: number }> } | null>(null);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -93,11 +98,21 @@ function DashboardApp() {
   }, [organizationId, loadParticipants]);
 
   const loadBilling = useCallback(async (id: string) => {
-    if (!id) return;
+    if (!id) { setUsage(null); setSubscription(null); setInvoices([]); return; }
     try {
-      const result = await api<{ plan: string; usage: Record<string, { used: number; limit: number }> }>(`/api/v1/organizations/${id}/usage`);
-      setUsage(result);
-    } catch { setUsage(null); }
+      const [usageResult, subscriptionResult, invoiceResult] = await Promise.all([
+        api<{ plan: string; usage: Record<string, { used: number; limit: number }> }>(`/api/v1/organizations/${id}/usage`),
+        api<{ subscription: Subscription }>(`/api/v1/organizations/${id}/subscription`),
+        api<{ invoices: Invoice[] }>(`/api/v1/organizations/${id}/invoices`),
+      ]);
+      setUsage(usageResult);
+      setSubscription(subscriptionResult.subscription);
+      setInvoices(invoiceResult.invoices);
+      setBillingCycle(subscriptionResult.subscription.billing_cycle === 'annual' ? 'annual' : 'monthly');
+    } catch (err) {
+      setUsage(null); setSubscription(null); setInvoices([]);
+      setError((err as Error).message);
+    }
   }, []);
 
   useEffect(() => {
@@ -146,7 +161,7 @@ function DashboardApp() {
     setBusy(true);
     try {
       await api('/api/auth/sign-out', { method: 'POST', body: JSON.stringify({}) });
-      setUser(null); setOrganizations([]); setEvents([]); setParticipants([]); setOrganizationId(''); setUsage(null);
+      setUser(null); setOrganizations([]); setEvents([]); setParticipants([]); setOrganizationId(''); setUsage(null); setSubscription(null); setInvoices([]);
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -169,6 +184,10 @@ function DashboardApp() {
     setBusy(true); setError('');
     try {
       const slug = slugify(eventForm.title);
+      const startTime = Date.parse(eventForm.startsAt);
+      const endTime = Date.parse(eventForm.endsAt);
+      if (slug.length < 3) { setError('The event title must produce a public URL slug with at least 3 letters or numbers.'); setBusy(false); return; }
+      if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) { setError('The event end date and time must be later than the start date and time.'); setBusy(false); return; }
       await api(`/api/v1/organizations/${organizationId}/events`, {
         method: 'POST',
         body: JSON.stringify({
@@ -201,7 +220,44 @@ function DashboardApp() {
   async function copyPublicLink(slug: string) {
     const link = `${window.location.origin}/events/${slug}`;
     try { await navigator.clipboard.writeText(link); setNotice('Public event link copied.'); }
-    catch { setNotice(link); }
+    catch { setNotice(`Copy this public event link: ${link}`); }
+  }
+
+  async function startCheckout(plan: Plan) {
+    if (!organizationId || !['owner', 'admin'].includes(selectedOrganization?.role ?? '')) return;
+    if (!window.confirm(`Continue with the simulated ${billingCycle} ${plan.name} subscription? No real payment will be collected.`)) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await api<{ message: string; invoice: { referenceCode: string; amountPhp: number } }>(
+        `/api/v1/organizations/${organizationId}/checkout`,
+        { method: 'POST', body: JSON.stringify({ planCode: plan.code, billingCycle }) },
+      );
+      await loadBilling(organizationId);
+      setNotice(`${result.message} Reference: ${result.invoice.referenceCode}.`);
+    } catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function cancelSubscription() {
+    if (!organizationId || !window.confirm(subscription?.status === 'trialing' ? 'Cancel the trial subscription now and move this organization to the free plan?' : 'Cancel this subscription at the end of the current paid period?')) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await api(`/api/v1/organizations/${organizationId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+      await loadBilling(organizationId);
+      setNotice('Subscription cancellation request saved.');
+    } catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function reactivateSubscription() {
+    if (!organizationId) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await api(`/api/v1/organizations/${organizationId}/reactivate`, { method: 'POST', body: JSON.stringify({}) });
+      await loadBilling(organizationId);
+      setNotice('Subscription reactivated.');
+    } catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
   }
 
   if (loading) return <main className="loading-screen"><div className="loader" /><p>Preparing your workspace…</p></main>;
@@ -240,11 +296,13 @@ function DashboardApp() {
       <aside className="sidebar">
         <a className="brand" href="/"><span className="brand-mark">E</span><span>EventPilot</span></a>
         <div className="workspace-label">WORKSPACE</div>
-        <button className="workspace-select" onClick={() => setShowOrgForm(true)}>
+        <div className="workspace-select">
           <span className="workspace-avatar">{selectedOrganization?.name?.slice(0, 1).toUpperCase() ?? '＋'}</span>
-          <span className="workspace-name"><strong>{selectedOrganization?.name ?? 'Create organization'}</strong><small>{selectedOrganization?.role ?? 'Set up your workspace'}</small></span>
-          <span className="chevron">⌄</span>
-        </button>
+          <select className="workspace-switcher" aria-label="Switch organization" value={organizationId} onChange={(e) => { if (e.target.value === '__create__') setShowOrgForm(true); else setOrganizationId(e.target.value); }}>
+            {organizations.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.role ?? 'member'})</option>)}
+            <option value="__create__">＋ Create organization</option>
+          </select>
+        </div>
         <nav className="side-nav">
           <span className="nav-caption">MANAGE</span>
           <button className={`nav-link ${activeSection === 'overview' ? 'active' : ''}`} onClick={() => setActiveSection('overview')}><span>▦</span> Overview</button>
@@ -306,11 +364,40 @@ function DashboardApp() {
 
             </>}
             {activeSection === 'events' && <section className="panel" id="events-page"><div className="panel-heading"><div><span className="section-kicker">EVENT MANAGEMENT</span><h2>All events</h2><p className="muted">Manage and publish your organization's events.</p></div><button className="button button-primary" onClick={() => setShowEventForm(true)}>＋ New event</button></div>{events.length ? <div className="event-list">{events.map((item) => <article className="event-row" key={item.id}><div className="event-info"><strong>{item.title}</strong><span>{item.venue || item.eventType} · {dateLabel(item.startsAt)}</span></div><span className={`status-pill status-${item.status}`}>{item.status}</span><div className="event-actions">{item.status === 'draft' && <button className="small-action" disabled={busy} onClick={() => updateEventStatus(item, 'published')}>Publish</button>}{item.status === 'published' && <button className="small-action" onClick={() => copyPublicLink(item.slug)}>Copy link</button>}</div></article>)}</div> : <p className="muted">No events have been created yet.</p>}</section>}
-            {activeSection === 'participants' && <section className="panel" id="participants"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Participants</h2><p className="muted">Review registrations and confirm participants when ready.</p></div><span className="status-pill status-published">{participants.length} total</span></div><div className="participant-tools"><input aria-label="Search participants" placeholder="Search name, email, event, or team" value={participantSearch} onChange={(e) => setParticipantSearch(e.target.value)} /><select aria-label="Filter participant status" value={participantFilter} onChange={(e) => setParticipantFilter(e.target.value)}><option value="all">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="rejected">Rejected</option><option value="waitlisted">Waitlisted</option></select></div>{participants.filter((p) => (participantFilter === 'all' || p.status === participantFilter) && [p.fullName,p.email,p.eventTitle,p.teamName,p.affiliation].some((v) => v.toLowerCase().includes(participantSearch.toLowerCase()))).length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Participant</th><th>Event / Category</th><th>Team / Affiliation</th><th>Registered</th><th>Status</th><th>Actions</th></tr></thead><tbody>{participants.filter((p) => (participantFilter === 'all' || p.status === participantFilter) && [p.fullName,p.email,p.eventTitle,p.teamName,p.affiliation].some((v) => v.toLowerCase().includes(participantSearch.toLowerCase()))).map((p) => <tr key={p.id}><td><strong>{p.fullName}</strong><small>{p.email}</small>{p.contactNumber && <small>{p.contactNumber}</small>}</td><td>{p.eventTitle}<small>{p.category || '—'}</small></td><td>{p.teamName || '—'}<small>{p.affiliation || '—'}</small></td><td>{dateLabel(p.registeredAt)}</td><td><span className={`status-pill status-${p.status === 'pending' ? 'draft' : p.status === 'confirmed' ? 'published' : 'cancelled'}`}>{p.status}</span></td><td><div className="event-actions">{p.status !== 'confirmed' && <button className="small-action" disabled={busy} onClick={() => updateParticipantStatus(p, 'confirmed')}>Confirm</button>}{p.status !== 'rejected' && <button className="small-action danger-action" disabled={busy} onClick={() => updateParticipantStatus(p, 'rejected')}>Reject</button>}</div></td></tr>)}</tbody></table></div> : <div className="empty-events"><strong>No participants found</strong><p>New public registrations will appear here as pending.</p></div>}</section>}
+            {activeSection === 'participants' && <section className="panel" id="participants"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Participants</h2><p className="muted">Review registrations and confirm participants when ready.</p></div><span className="status-pill status-published">{participants.length} total</span></div><div className="participant-tools"><input aria-label="Search participants" placeholder="Search name, email, event, or team" value={participantSearch} onChange={(e) => setParticipantSearch(e.target.value)} /><select aria-label="Filter participant status" value={participantFilter} onChange={(e) => setParticipantFilter(e.target.value)}><option value="all">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="rejected">Rejected</option><option value="waitlisted">Waitlisted</option></select></div>{participants.filter((p) => (participantFilter === 'all' || p.status === participantFilter) && [p.fullName,p.email,p.eventTitle,p.teamName,p.affiliation].some((v) => v.toLowerCase().includes(participantSearch.toLowerCase()))).length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Participant</th><th>Event / Category</th><th>Team / Affiliation</th><th>Registered</th><th>Status</th><th>Actions</th></tr></thead><tbody>{participants.filter((p) => (participantFilter === 'all' || p.status === participantFilter) && [p.fullName,p.email,p.eventTitle,p.teamName,p.affiliation].some((v) => v.toLowerCase().includes(participantSearch.toLowerCase()))).map((p) => <tr key={p.id}><td><strong>{p.fullName}</strong><small>{p.email}</small>{p.contactNumber && <small>{p.contactNumber}</small>}</td><td>{p.eventTitle}<small>{p.category || '—'}</small></td><td>{p.teamName || '—'}<small>{p.affiliation || '—'}</small></td><td>{dateLabel(p.registeredAt)}</td><td><span className={`status-pill status-${p.status === 'pending' ? 'draft' : p.status === 'confirmed' ? 'published' : 'cancelled'}`}>{p.status}</span></td><td><div className="event-actions">{p.status !== 'confirmed' && <button className="small-action" disabled={busy} onClick={() => updateParticipantStatus(p, 'confirmed')}>Confirm</button>}{p.status !== 'rejected' && <button className="small-action danger-action" disabled={busy} onClick={() => updateParticipantStatus(p, 'rejected')}>Reject</button>}{p.status !== 'waitlisted' && <button className="small-action" disabled={busy} onClick={() => updateParticipantStatus(p, 'waitlisted')}>Waitlist</button>}</div></td></tr>)}</tbody></table></div> : <div className="empty-events"><strong>No participants found</strong><p>New public registrations will appear here as pending.</p></div>}</section>}
             {activeSection === 'competitions' && <section className="panel" id="competitions"><span className="section-kicker">COMPETITION MANAGEMENT</span><h2>Competitions</h2><p className="muted">Competition setup, judging criteria, score entry, and live results are not yet available in this release. This menu is now connected and will be enabled as those modules are implemented.</p></section>}
             {activeSection === 'reports' && <section className="panel" id="reports"><span className="section-kicker">ORGANIZATION REPORTS</span><h2>Registration overview</h2><p className="muted">A live summary of participant registrations in this organization.</p><div className="metric-grid"><article className="metric-card"><span>All registrations</span><strong>{participants.length}</strong></article><article className="metric-card"><span>Pending review</span><strong>{participants.filter((p) => p.status === 'pending').length}</strong></article><article className="metric-card"><span>Confirmed</span><strong>{participants.filter((p) => p.status === 'confirmed').length}</strong></article><article className="metric-card"><span>Rejected / waitlisted</span><strong>{participants.filter((p) => p.status === 'rejected' || p.status === 'waitlisted').length}</strong></article></div><button className="button button-outline" onClick={() => { const rows = [['Name','Email','Event','Category','Team','Status','Registered'],...participants.map((p) => [p.fullName,p.email,p.eventTitle,p.category,p.teamName,p.status,p.registeredAt])]; const csv = rows.map((row) => row.map((v) => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n'); const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); const link = document.createElement('a'); link.href=url; link.download='eventpilot-participants.csv'; link.click(); URL.revokeObjectURL(url); }}>Export participants CSV</button></section>}
             {activeSection === 'settings' && <section className="panel" id="settings"><span className="section-kicker">ORGANIZATION SETTINGS</span><h2>Settings</h2><p className="muted">Workspace details and team settings are not yet editable in this release. Your current organization is:</p><p><strong>{selectedOrganization?.name ?? 'No organization selected'}</strong></p><p className="muted">Signed in as {user.email}. Organization membership and access are enforced by the server.</p></section>}
-            {activeSection === 'subscription' && <><section className="panel plan-panel" id="subscription"><span className="section-kicker">SUBSCRIPTION</span><h2>Plan & usage</h2><p className="muted">Keep track of your organization's current limits.</p><div className="plan-name"><span className="plan-symbol">◇</span><div><strong>{usage?.plan ?? 'Loading plan'}</strong><small>Current subscription</small></div></div>{usage ? Object.entries(usage.usage).filter(([key]) => key !== 'apiCallsToday').map(([key,item]) => <div className="usage-item" key={key}><div><span>{key === 'members' ? 'Team members' : key === 'registrations' ? 'Registrations this month' : 'Storage'}</span><strong>{item.used} / {item.limit < 0 ? 'Unlimited' : item.limit}</strong></div><div className="usage-track"><span style={{width:`${item.limit < 0 ? 0 : Math.min(100,item.used/Math.max(1,item.limit)*100)}%`}} /></div></div>) : <p className="muted">Usage data is not available yet.</p>}<div className="plan-footnote">Payments are simulated for this academic project.</div></section><section className="panel plans-section"><div className="panel-heading"><div><span className="section-kicker">AVAILABLE PLANS</span><h2>Plans built for your team</h2></div></div><div className="plan-cards">{plans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}><span className="plan-label">{plan.name}</span><strong>{money(plan.monthlyPricePhp)}<small> / month</small></strong><p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>{plan.code === usage?.plan && <span className="current-plan-tag">CURRENT PLAN</span>}</article>)}</div></section></>}
+            {activeSection === 'subscription' && <>
+              <section className="panel plan-panel" id="subscription">
+                <span className="section-kicker">SUBSCRIPTION</span><h2>Plan & usage</h2>
+                <p className="muted">Manage your organization's subscription and monitor its current limits.</p>
+                <div className="plan-name"><span className="plan-symbol">◇</span><div><strong>{subscription?.plan_name ?? usage?.plan ?? 'Loading plan'}</strong><small>{subscription?.status ?? 'Subscription status unavailable'} · {subscription?.billing_cycle ?? '—'} billing</small></div></div>
+                {subscription?.status === 'trialing' && subscription.trial_ends_at && <p className="form-hint">Your trial ends on {dateLabel(subscription.trial_ends_at)}.</p>}
+                {subscription?.current_period_end && <p className="form-hint">Current period ends: {dateLabel(subscription.current_period_end)}{subscription.cancel_at_period_end ? ' · Cancellation scheduled' : ''}</p>}
+                {usage ? Object.entries(usage.usage).filter(([key]) => key !== 'apiCallsToday').map(([key,item]) => <div className="usage-item" key={key}><div><span>{key === 'members' ? 'Team members' : key === 'registrations' ? 'Registrations this month' : 'Storage'}</span><strong>{item.used} / {item.limit < 0 ? 'Unlimited' : key === 'storageMb' ? `${item.limit} MB` : item.limit}</strong></div><div className="usage-track"><span style={{width:`${item.limit < 0 ? 0 : Math.min(100,item.used/Math.max(1,item.limit)*100)}%`}} /></div></div>) : <p className="muted">Usage data is not available yet.</p>}
+                <div className="plan-footnote">Payments are simulated for this academic project. No real payment is collected.</div>
+                {['owner','admin'].includes(selectedOrganization?.role ?? '') && <div className="subscription-actions">
+                  {subscription?.status === 'active' && Number(subscription.cancel_at_period_end) === 1
+                    ? <button className="button button-outline" disabled={busy} onClick={reactivateSubscription}>Reactivate subscription</button>
+                    : (subscription?.status === 'active' || subscription?.status === 'trialing') && <button className="button button-outline danger-action" disabled={busy} onClick={cancelSubscription}>Cancel subscription</button>}
+                </div>}
+              </section>
+              <section className="panel plans-section">
+                <div className="panel-heading"><div><span className="section-kicker">AVAILABLE PLANS</span><h2>Plans built for your team</h2><p className="muted">Choose monthly or annual simulated billing.</p></div>
+                  <select aria-label="Billing cycle" value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as 'monthly' | 'annual')}><option value="monthly">Monthly</option><option value="annual">Annual</option></select>
+                </div>
+                <div className="plan-cards">{plans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}>
+                  <span className="plan-label">{plan.name}</span><strong>{money(billingCycle === 'annual' ? plan.annualPricePhp : plan.monthlyPricePhp)}<small> / {billingCycle === 'annual' ? 'year' : 'month'}</small></strong>
+                  <p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>
+                  {plan.code === usage?.plan ? <span className="current-plan-tag">CURRENT PLAN</span> : plan.code === 'free' ? <span className="plan-footnote">Free fallback plan</span> : <button className="button button-primary button-wide" disabled={busy || !['owner','admin'].includes(selectedOrganization?.role ?? '')} onClick={() => startCheckout(plan)}>{busy ? 'Please wait…' : `Choose ${plan.name}`}</button>}
+                </article>)}</div>
+                {!['owner','admin'].includes(selectedOrganization?.role ?? '') && <p className="form-hint">Only organization owners and administrators can change the subscription.</p>}
+              </section>
+              <section className="panel plans-section"><div className="panel-heading"><div><span className="section-kicker">BILLING HISTORY</span><h2>Simulated invoices</h2><p className="muted">Records generated by test checkouts. These are not real payment receipts.</p></div></div>
+                {invoices.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Reference</th><th>Plan</th><th>Amount</th><th>Status</th><th>Issued</th></tr></thead><tbody>{invoices.map((invoice) => <tr key={invoice.id}><td><strong>{invoice.reference_code}</strong><small>{invoice.description}</small></td><td>{invoice.plan_code} · {invoice.billing_cycle}</td><td>{money(invoice.amount_php)}</td><td>{invoice.status}</td><td>{dateLabel(invoice.issued_at)}</td></tr>)}</tbody></table></div> : <p className="muted">No simulated invoices yet.</p>}
+              </section>
+            </>}
             {activeSection === 'overview' && <section className="panel plans-section"><div className="panel-heading"><div><span className="section-kicker">GROW WITH EVENTPILOT</span><h2>Plans built for your team</h2><p className="muted">Choose the capacity that fits your organization's activities.</p></div></div><div className="plan-cards">{plans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}><span className="plan-label">{plan.name}</span><strong>{money(plan.monthlyPricePhp)}<small> / month</small></strong><p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>{plan.code === usage?.plan && <span className="current-plan-tag">CURRENT PLAN</span>}</article>)}</div></section>}
 
           </>
