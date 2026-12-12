@@ -1,5 +1,6 @@
 -- EventPilot authentication and organization tenancy foundation.
--- Better Auth's SQLite/D1 Date fields are stored as INTEGER Unix timestamps (milliseconds).
+-- Native Better Auth D1/Kysely uses the documented camelCase field names; SQLite Date fields are INTEGER Unix timestamps (milliseconds).
+-- The generated Drizzle reference uses snake_case SQL names by ORM convention and is not the schema used by this native D1 adapter.
 -- D1 enforces foreign keys by default; do not toggle PRAGMA foreign_keys in a migration.
 
 CREATE TABLE IF NOT EXISTS user (
@@ -43,8 +44,8 @@ CREATE TABLE IF NOT EXISTS verification (
   identifier TEXT NOT NULL,
   value TEXT NOT NULL,
   expiresAt INTEGER NOT NULL,
-  createdAt INTEGER,
-  updatedAt INTEGER
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS verification_identifier_idx ON verification(identifier);
 
