@@ -78,6 +78,7 @@ app.on(['GET', 'POST'], '/api/auth/*', (c) => {
 
 app.get('/api/v1', (c) => c.json({ name: 'EventPilot API', version: 'v1', status: 'ready' }));
 
+app.use('/api/v1/organizations', requireSession);
 app.use('/api/v1/organizations/*', requireSession);
 app.route('/api/v1/organizations', organizationRoutes);
 
