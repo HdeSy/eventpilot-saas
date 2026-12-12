@@ -13,3 +13,10 @@ Before deployment:
 7. Test backup and restore procedures and document evidence.
 
 The local API currently has a `/health` endpoint. Its database status is `not_configured` until a D1 binding is added in a later approved phase.
+
+## Health and operations
+
+- Use `/health/live` for Worker liveness and `/health/ready` for D1 readiness. `/health` remains a JSON readiness alias.
+- Request logs are structured JSON and include request ID, method, path, status, and duration. Never log credentials or participant payloads.
+- Apply database migrations in numerical order, including `0005_performance_indexes.sql`, after reviewing and backing up the target database.
+- Follow [the performance, monitoring, backup, and recovery runbook](../operations/performance-monitoring-recovery.md) before enabling real users.
