@@ -8,8 +8,8 @@ function makeDatabase() {
   return {
     prepare: (_sql: string) => {
       let values: unknown[] = [];
-      return {
-        bind: (...args: unknown[]) => { values = args; return this; },
+      const statement = {
+        bind: (...args: unknown[]) => { values = args; return statement; },
         first: async () => {
           const key = String(values[0]);
           const now = Number(values[1]);
@@ -22,6 +22,7 @@ function makeDatabase() {
         },
         run: async () => ({ meta: { changes: 0 } }),
       };
+      return statement;
     },
   } as unknown as D1Database;
 }
