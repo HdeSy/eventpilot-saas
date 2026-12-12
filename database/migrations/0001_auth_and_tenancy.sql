@@ -1,6 +1,6 @@
 -- EventPilot authentication and organization tenancy foundation.
--- Better Auth core schema for SQLite/D1 plus organization tenancy tables.
-PRAGMA foreign_keys = ON;
+-- Better Auth's SQLite/D1 Date fields are stored as INTEGER Unix timestamps (milliseconds).
+-- D1 enforces foreign keys by default; do not toggle PRAGMA foreign_keys in a migration.
 
 CREATE TABLE IF NOT EXISTS user (
   id TEXT PRIMARY KEY NOT NULL,
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS session (
   id TEXT PRIMARY KEY NOT NULL,
   expiresAt INTEGER NOT NULL,
   token TEXT NOT NULL UNIQUE,
-  createdAt TEXT NOT NULL,
+  createdAt INTEGER NOT NULL,
   updatedAt INTEGER NOT NULL,
   ipAddress TEXT,
   userAgent TEXT,
@@ -34,17 +34,17 @@ CREATE TABLE IF NOT EXISTS account (
   refreshTokenExpiresAt INTEGER,
   scope TEXT,
   password TEXT,
-  createdAt TEXT NOT NULL,
-  updatedAt TEXT NOT NULL
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS account_userId_idx ON account(userId);
 CREATE TABLE IF NOT EXISTS verification (
   id TEXT PRIMARY KEY NOT NULL,
   identifier TEXT NOT NULL,
   value TEXT NOT NULL,
-  expiresAt TEXT NOT NULL,
+  expiresAt INTEGER NOT NULL,
   createdAt INTEGER,
-  updatedAt TEXT
+  updatedAt INTEGER
 );
 CREATE INDEX IF NOT EXISTS verification_identifier_idx ON verification(identifier);
 
