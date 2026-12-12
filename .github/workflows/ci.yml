@@ -21,6 +21,25 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Dependency audit report
+        run: |
+          npm audit --json > /tmp/npm-audit.json || true
+          node --input-type=commonjs -e '
+            const audit = require("/tmp/npm-audit.json");
+            console.log("Vulnerability totals:", JSON.stringify(audit.metadata?.vulnerabilities ?? {}));
+            for (const [name, item] of Object.entries(audit.vulnerabilities ?? {})) {
+              console.log(JSON.stringify({
+                name,
+                severity: item.severity,
+                direct: item.isDirect,
+                range: item.range,
+                fixAvailable: item.fixAvailable,
+                via: item.via.map(v => typeof v === "string" ? v : {
+                  name: v.name, title: v.title, range: v.range, url: v.url
+                })
+              }));
+            }
+          '
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
