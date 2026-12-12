@@ -48,8 +48,8 @@ jobs:
           const fs = require('node:fs');
           const path = '.github/workflows/ci.yml';
           const workflow = fs.readFileSync(path, 'utf8');
-          const updated = workflow.replace('run: npm install\\n', 'run: npm ci\\n');
-          if (updated === workflow && !workflow.includes('run: npm ci\\n')) throw new Error('Could not locate CI dependency install step');
+          const updated = workflow.replace(/^        run: npm install\s*$/m, '        run: npm ci');
+          if (updated === workflow && !/^        run: npm ci\s*$/m.test(workflow)) throw new Error('Could not locate CI dependency install step');
           fs.writeFileSync(path, updated);
           NODE
       - name: Commit reproducible dependency lock
