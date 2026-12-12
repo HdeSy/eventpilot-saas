@@ -34,3 +34,13 @@
 .danger-action{border-color:#f0d8d5;color:#a84c45}
 @media(max-width:900px){.sidebar{width:210px}.main-area{margin-left:210px}.participant-table{min-width:760px}}
 @media(max-width:650px){.sidebar{position:static;width:auto;height:auto;padding:15px;gap:12px}.sidebar>.brand{padding:0 8px 10px}.side-nav{display:flex;overflow-x:auto;margin-top:10px;padding-bottom:5px}.side-nav .nav-caption{display:none}.side-nav .nav-link{width:auto;white-space:nowrap;padding:9px 11px}.sidebar-bottom{display:none}.main-area{margin-left:0;padding:22px 15px}.participant-tools{display:grid}.participant-tools input,.participant-tools select{width:100%}}
+
+
+/* Prompt 10.3: organization switching and subscription controls. */
+.workspace-switcher{flex:1;min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font:700 .76rem 'DM Sans',sans-serif;outline:none;cursor:pointer}
+.workspace-select:focus-within{border-color:#56bdb1;box-shadow:0 0 0 3px #0e8f8615}
+.subscription-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.subscription-actions .danger-action{background:#fff;color:#a84c45}
+.plans-section .panel-heading select{border:1px solid #dfe7eb;border-radius:8px;background:#fff;padding:9px 12px;color:var(--ink);font:600 .78rem 'DM Sans',sans-serif}
+.price-card .button{margin-top:8px}
+@media(max-width:720px){.workspace-select{display:flex}.workspace-switcher{font-size:.74rem}}
