@@ -1,14 +1,20 @@
 name = "eventpilot-api"
 main = "src/index.ts"
-compatibility_date = "2025-01-09"
+compatibility_date = "2026-12-12"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-APP_ENV = "development"
-APP_ORIGIN = "http://localhost:5173"
+APP_ENV = "production"
 
-# Bind the actual D1 database only after it has been created in the
-# intended Cloudflare account. Never invent or commit a database ID.
+# React/Vite build output is created by the deployment workflow before wrangler deploy.
+# Route API and health requests through the Worker; serve other paths as SPA assets.
+[assets]
+directory = "../web/dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/health*"]
+
+# Create the D1 database in the intended Cloudflare account, then uncomment
+# this binding and replace the ID with the real database_id. Never commit secrets.
 # [[d1_databases]]
 # binding = "DB"
 # database_name = "eventpilot-db"
