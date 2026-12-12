@@ -126,7 +126,9 @@ function App() {
   async function createOrganization(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
     try {
-      await api('/api/v1/organizations', { method: 'POST', body: JSON.stringify({ name: orgName }) });
+      const baseSlug = slugify(orgName) || 'organization';
+      const slug = `${baseSlug.slice(0, 39)}-${crypto.randomUUID().slice(0, 8)}`;
+      await api('/api/v1/organizations', { method: 'POST', body: JSON.stringify({ name: orgName, slug }) });
       setOrgName(''); setShowOrgForm(false); await loadOrganizations();
       setNotice('Organization created successfully.');
     } catch (err) { setError((err as Error).message); }
