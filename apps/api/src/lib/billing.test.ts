@@ -4,12 +4,12 @@ import { periodEnd, periodKey, publicPlan, type PlanRow } from './billing';
 describe('billing helpers', () => {
   it('uses calendar months for monthly periods', () => {
     const start = new Date('2026-01-31T10:00:00.000Z');
-    expect(periodEnd(start, 'monthly').toISOString()).toBe('2026-03-03T10:00:00.000Z');
+    expect(periodEnd(start, 'monthly').toISOString()).toBe('2026-02-28T10:00:00.000Z');
   });
 
   it('uses calendar years for annual periods', () => {
     const start = new Date('2024-02-29T10:00:00.000Z');
-    expect(periodEnd(start, 'annual').toISOString()).toBe('2025-03-01T10:00:00.000Z');
+    expect(periodEnd(start, 'annual').toISOString()).toBe('2025-02-28T10:00:00.000Z');
   });
 
   it('builds a YYYY-MM usage period key', () => {
