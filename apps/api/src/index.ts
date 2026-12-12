@@ -6,6 +6,7 @@ import { createAuth } from './lib/auth';
 import { requireSession } from './middleware/session';
 import { organizationRoutes } from './routes/organizations';
 import { eventRoutes, publicEventRoutes } from './routes/events';
+import { billingRoutes, planRoutes } from './routes/billing';
 
 export type Bindings = {
   APP_ENV: string;
@@ -82,6 +83,8 @@ app.get('/api/v1', (c) => c.json({ name: 'EventPilot API', version: 'v1', status
 app.use('/api/v1/organizations', requireSession);
 app.use('/api/v1/organizations/*', requireSession);
 app.route('/api/v1/organizations', organizationRoutes);
+app.route('/api/v1/organizations', billingRoutes);
+app.route('/api/v1/plans', planRoutes);
 app.route('/api/v1', eventRoutes);
 app.route('/api/v1/public/events', publicEventRoutes);
 
