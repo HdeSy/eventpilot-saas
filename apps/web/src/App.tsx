@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import PublicEventPage from './PublicEventPage';
 
 type User = { id: string; name: string; email: string };
 type Organization = { id: string; name: string; slug: string; role?: string };
@@ -30,7 +31,7 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data;
 }
 
-function App() {
+function DashboardApp() {
   const [user, setUser] = useState<User | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState('');
@@ -301,4 +302,8 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  const match = window.location.pathname.match(/^\\/events\\/([^/]+)\\/?$/);
+  if (match) return <PublicEventPage slug={decodeURIComponent(match[1])} />;
+  return <DashboardApp />;
+}
