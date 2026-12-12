@@ -1,0 +1,108 @@
+import type { D1Database } from '@cloudflare/workers-types';
+
+export type BillingCycle = 'monthly' | 'annual';
+
+export type PlanRow = {
+  id: string;
+  code: 'free' | 'standard' | 'premium';
+  name: string;
+  monthly_price_php: number;
+  annual_price_php: number;
+  max_members: number;
+  registrations_per_month: number;
+  storage_mb: number;
+  api_calls_per_day: number;
+  features_json: string;
+};
+
+export type SubscriptionRow = {
+  id: string;
+  organization_id: string;
+  plan_id: string;
+  status: string;
+  billing_cycle: BillingCycle;
+  trial_started_at: string | null;
+  trial_ends_at: string | null;
+  current_period_start: string;
+  current_period_end: string;
+  grace_ends_at: string | null;
+  cancel_at_period_end: number;
+};
+
+export function periodKey(date = new Date()) {
+  return date.toISOString().slice(0, 7);
+}
+
+export function periodEnd(start: Date, cycle: BillingCycle) {
+  const end = new Date(start);
+  if (cycle === 'annual') end.setUTCFullYear(end.getUTCFullYear() + 1);
+  else end.setUTCMonth(end.getUTCMonth() + 1);
+  return end;
+}
+
+export async function effectiveSubscription(db: D1Database, organizationId: string) {
+  const row = await db.prepare(
+    `SELECT s.id, s.organization_id, s.plan_id, s.status, s.billing_cycle, s.trial_started_at,
+      s.trial_ends_at, s.current_period_start, s.current_period_end, s.grace_ends_at,
+      s.cancel_at_period_end, p.code AS plan_code, p.name AS plan_name,
+      p.max_members, p.registrations_per_month, p.storage_mb, p.api_calls_per_day, p.features_json
+     FROM organization_subscriptions s
+     JOIN subscription_plans p ON p.id = s.plan_id
+     WHERE s.organization_id = ?`,
+  ).bind(organizationId).first<Record<string, unknown>>();
+
+  if (!row) return null;
+  const now = new Date();
+  const trialEnd = row.trial_ends_at ? new Date(String(row.trial_ends_at)) : null;
+  const periodEndAt = new Date(String(row.current_period_end));
+  const graceEnd = row.grace_ends_at ? new Date(String(row.grace_ends_at)) : null;
+
+  if (row.status === 'trialing' && trialEnd && trialEnd.getTime() <= now.getTime()) {
+    await db.prepare(
+      `UPDATE organization_subscriptions
+       SET plan_id = 'plan_free', status = 'expired', updated_at = ?
+       WHERE organization_id = ? AND status = 'trialing'`,
+    ).bind(now.toISOString(), organizationId).run();
+    return { ...row, plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'expired' };
+  }
+
+  if (row.status === 'active' && periodEndAt.getTime() <= now.getTime()) {
+    if (Number(row.cancel_at_period_end) === 1) {
+      await db.prepare(
+        `UPDATE organization_subscriptions SET plan_id='plan_free', status='canceled', canceled_at=?, updated_at=?
+         WHERE organization_id=? AND status='active'`,
+      ).bind(now.toISOString(), now.toISOString(), organizationId).run();
+      return { ...row, plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'canceled' };
+    }
+    const grace = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    await db.prepare(
+      `UPDATE organization_subscriptions SET status='past_due', grace_ends_at=?, updated_at=?
+       WHERE organization_id=? AND status='active'`,
+    ).bind(grace, now.toISOString(), organizationId).run();
+    return { ...row, status: 'past_due', grace_ends_at: grace };
+  }
+
+  if (row.status === 'past_due' && graceEnd && graceEnd.getTime() <= now.getTime()) {
+    await db.prepare(
+      `UPDATE organization_subscriptions SET plan_id='plan_free', status='suspended', updated_at=?
+       WHERE organization_id=? AND status='past_due'`,
+    ).bind(now.toISOString(), organizationId).run();
+    return { ...row, plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'suspended' };
+  }
+
+  return row;
+}
+
+export function publicPlan(row: PlanRow) {
+  return {
+    code: row.code,
+    name: row.name,
+    monthlyPricePhp: row.monthly_price_php,
+    annualPricePhp: row.annual_price_php,
+    maxMembers: row.max_members,
+    registrationsPerMonth: row.registrations_per_month,
+    storageMb: row.storage_mb,
+    apiCallsPerDay: row.api_calls_per_day,
+    features: JSON.parse(row.features_json) as string[],
+  };
+}
