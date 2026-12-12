@@ -2,15 +2,24 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { secureHeaders } from 'hono/secure-headers';
+import { createAuth } from './lib/auth';
+import { requireSession } from './middleware/session';
+import { organizationRoutes } from './routes/organizations';
 
-type Bindings = {
+export type Bindings = {
   APP_ENV: string;
   APP_ORIGIN?: string;
+  AUTH_BASE_URL?: string;
+  BETTER_AUTH_SECRET?: string;
   DB?: D1Database;
 };
 
-type Variables = {
+export type Variables = {
   requestId: string;
+  user: { id: string; name: string; email: string; emailVerified: boolean };
+  session: { id: string; userId: string; expiresAt: Date };
+  organizationId?: string;
+  organizationRole?: string;
 };
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
@@ -40,7 +49,6 @@ app.use(
 
 app.get('/health', async (c) => {
   let database: 'connected' | 'not_configured' | 'error' = 'not_configured';
-
   if (c.env.DB) {
     try {
       await c.env.DB.prepare('SELECT 1 AS ok').first();
@@ -49,43 +57,37 @@ app.get('/health', async (c) => {
       database = 'error';
     }
   }
-
   const healthy = database !== 'error';
-  return c.json(
-    {
-      status: healthy ? 'ok' : 'degraded',
-      application: 'eventpilot-api',
-      environment: c.env.APP_ENV || 'unknown',
-      database,
-      requestId: c.get('requestId'),
-      timestamp: new Date().toISOString(),
-    },
-    healthy ? 200 : 503,
-  );
+  return c.json({
+    status: healthy ? 'ok' : 'degraded',
+    application: 'eventpilot-api',
+    environment: c.env.APP_ENV || 'unknown',
+    database,
+    requestId: c.get('requestId'),
+    timestamp: new Date().toISOString(),
+  }, healthy ? 200 : 503);
 });
 
-app.get('/api/v1', (c) =>
-  c.json({
-    name: 'EventPilot API',
-    version: 'v1',
-    status: 'initializing',
-  }),
-);
+app.on(['GET', 'POST'], '/api/auth/*', (c) => {
+  if (!c.env.DB || !c.env.BETTER_AUTH_SECRET) {
+    return c.json({ error: { code: 'AUTH_NOT_CONFIGURED', message: 'Authentication is not configured.' } }, 503);
+  }
+  const auth = createAuth(c.env, new URL(c.req.url).origin);
+  return auth.handler(c.req.raw);
+});
+
+app.get('/api/v1', (c) => c.json({ name: 'EventPilot API', version: 'v1', status: 'ready' }));
+
+app.use('/api/v1/organizations/*', requireSession);
+app.route('/api/v1/organizations', organizationRoutes);
 
 app.notFound((c) =>
   c.json({ error: { code: 'NOT_FOUND', message: 'The requested resource was not found.' } }, 404),
 );
 
 app.onError((error, c) => {
-  // Avoid returning internal exception details to clients.
-  console.error('Unhandled API error', {
-    requestId: c.get('requestId'),
-    message: error.message,
-  });
-  return c.json(
-    { error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred.' } },
-    500,
-  );
+  console.error('Unhandled API error', { requestId: c.get('requestId'), message: error.message });
+  return c.json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred.' } }, 500);
 });
 
 export default app;
