@@ -1,5 +1,9 @@
 name: Resolve and pin dependencies
 
+concurrency:
+  group: resolve-dependencies-main
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
