@@ -6,7 +6,7 @@ EventPilot is a multi-tenant SaaS platform for organizing events, managing publi
 
 ## Project status
 
-Repository initialization. Application modules, authentication, tenant enforcement, subscription enforcement, and production infrastructure will be implemented in approved phases.
+Development is in progress. Authentication and organization tenancy, core event management, public registration, and the initial subscription/billing APIs are implemented. D1 migrations and runtime integration have not yet been applied or verified in Cloudflare.
 
 ## Technology
 
@@ -60,7 +60,7 @@ The web app and API run as separate workspace processes. See [Deployment](docs/d
 2. Authentication and organization tenancy
 3. Event management and public registration
 4. Attendance, competitions, judging, results, and certificates
-5. Plans, entitlements, and simulated billing
+5. Plans, entitlements, and simulated billing (initial API implementation complete)
 6. Frontend workflows and dashboards
 7. Security and quality assurance
 8. Monitoring, performance, backup, and recovery
