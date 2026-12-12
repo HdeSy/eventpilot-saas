@@ -190,35 +190,58 @@ publicEventRoutes.post('/:slug/register', async (c) => {
   const subscription = await effectiveSubscription(db(c), String(row.organization_id));
   const registrationLimit = Number(subscription?.registrations_per_month ?? 100);
   const month = now.slice(0, 7);
-  const monthlyUsage = await db(c).prepare(`SELECT COUNT(*) AS total
-    FROM event_registrations r INNER JOIN events e ON e.id = r.event_id
-    WHERE e.organization_id = ? AND substr(r.registered_at, 1, 7) = ?`)
-    .bind(row.organization_id, month).first<{ total: number }>();
-  if (registrationLimit !== -1 && Number(monthlyUsage?.total ?? 0) >= registrationLimit) {
-    return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its monthly registration limit. Upgrade the subscription to accept more registrations.' } }, 403);
-  }
-  const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status = 'confirmed'")
-    .bind(row.id).first<{ total: number }>();
-  if (row.capacity !== null && Number(count?.total ?? 0) >= Number(row.capacity)) {
-    return c.json({ error: { code: 'EVENT_FULL', message: 'Registration capacity has been reached.' } }, 409);
-  }
   const reference = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reference));
   const referenceHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   const id = crypto.randomUUID();
+
   try {
-    await db(c).batch([
-      db(c).prepare(`INSERT INTO event_registrations
-        (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`)
-        .bind(id, row.id, parsed.data.fullName, email, parsed.data.contactNumber, parsed.data.affiliation,
-          parsed.data.category, parsed.data.teamName, referenceHash, now),
-      db(c).prepare(`INSERT INTO usage_counters (id, organization_id, metric, period_key, quantity, updated_at)
-        VALUES (?, ?, 'registrations', ?, 1, ?)
-        ON CONFLICT(organization_id, metric, period_key)
-        DO UPDATE SET quantity = usage_counters.quantity + 1, updated_at = excluded.updated_at`)
-        .bind(crypto.randomUUID(), row.organization_id, month, now),
-    ]);
+    // Enforce the event capacity and organization monthly plan limit inside the
+    // INSERT statement. SQLite serializes writes, preventing concurrent requests
+    // from both passing a separate COUNT check and oversubscribing the event.
+    const inserted = await db(c).prepare(`INSERT INTO event_registrations
+      (id, event_id, full_name, email, contact_number, affiliation, category, team_name, reference_hash, status, registered_at)
+      SELECT ?, e.id, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?
+      FROM events e
+      WHERE e.id = ? AND e.status = 'published'
+        AND (e.registration_opens_at IS NULL OR e.registration_opens_at <= ?)
+        AND (e.registration_closes_at IS NULL OR e.registration_closes_at > ?)
+        AND (e.capacity IS NULL OR
+          (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id AND r.status = 'confirmed') < e.capacity)
+        AND (? = -1 OR
+          (SELECT COUNT(*) FROM event_registrations r
+           INNER JOIN events e2 ON e2.id = r.event_id
+           WHERE e2.organization_id = e.organization_id
+             AND substr(r.registered_at, 1, 7) = ?) < ?)`)
+      .bind(
+        id, parsed.data.fullName, email, parsed.data.contactNumber, parsed.data.affiliation,
+        parsed.data.category, parsed.data.teamName, referenceHash, now,
+        row.id, now, now, registrationLimit, month, registrationLimit,
+      ).run();
+
+    if (!inserted.meta.changes) {
+      const current = await db(c).prepare(`SELECT e.capacity,
+        (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id=e.id AND r.status='confirmed') AS event_count,
+        (SELECT COUNT(*) FROM event_registrations r
+         INNER JOIN events e2 ON e2.id=r.event_id
+         WHERE e2.organization_id=e.organization_id AND substr(r.registered_at,1,7)=?) AS month_count,
+        e.status, e.registration_opens_at, e.registration_closes_at
+        FROM events e WHERE e.id=?`)
+        .bind(month, row.id).first<Record<string, unknown>>();
+      if (current && registrationLimit !== -1 && Number(current.month_count ?? 0) >= registrationLimit) {
+        return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its monthly registration limit. Upgrade the subscription to accept more registrations.' } }, 403);
+      }
+      if (current && current.capacity !== null && Number(current.event_count ?? 0) >= Number(current.capacity)) {
+        return c.json({ error: { code: 'EVENT_FULL', message: 'Registration capacity has been reached.' } }, 409);
+      }
+      return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'Registration is not open.' } }, 404);
+    }
+
+    await db(c).prepare(`INSERT INTO usage_counters (id, organization_id, metric, period_key, quantity, updated_at)
+      VALUES (?, ?, 'registrations', ?, 1, ?)
+      ON CONFLICT(organization_id, metric, period_key)
+      DO UPDATE SET quantity = usage_counters.quantity + 1, updated_at = excluded.updated_at`)
+      .bind(crypto.randomUUID(), row.organization_id, month, now).run();
   } catch (error) {
     if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'ALREADY_REGISTERED', message: 'This email is already registered for the event.' } }, 409);
     throw error;
