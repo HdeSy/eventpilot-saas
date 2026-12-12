@@ -78,9 +78,24 @@ eventRoutes.get('/organizations/:organizationId/events', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
-  const result = await db(c).prepare(`${eventSelect} WHERE organization_id = ? ORDER BY starts_at DESC`)
-    .bind(organizationId).all<Record<string, unknown>>();
-  return c.json({ events: result.results.map(toEvent) });
+  const rawLimit = Number(c.req.query('limit') ?? 25);
+  const rawOffset = Number(c.req.query('offset') ?? 0);
+  if (!Number.isInteger(rawLimit) || rawLimit < 1 || !Number.isInteger(rawOffset) || rawOffset < 0) {
+    return c.json({ error: { code: 'INVALID_PAGINATION', message: 'Limit must be a positive integer and offset must be zero or greater.' } }, 400);
+  }
+  const limit = Math.min(rawLimit, 100);
+  const offset = rawOffset;
+  const [result, count] = await Promise.all([
+    db(c).prepare(`${eventSelect} WHERE organization_id = ? ORDER BY starts_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .bind(organizationId, limit, offset).all<Record<string, unknown>>(),
+    db(c).prepare('SELECT COUNT(*) AS total FROM events WHERE organization_id = ?')
+      .bind(organizationId).first<{ total: number }>(),
+  ]);
+  const total = Number(count?.total ?? 0);
+  return c.json({
+    events: result.results.map(toEvent),
+    pagination: { limit, offset, total, hasMore: offset + result.results.length < total },
+  });
 });
 
 eventRoutes.post('/organizations/:organizationId/events', async (c) => {
