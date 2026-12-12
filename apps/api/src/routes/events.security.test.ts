@@ -8,9 +8,8 @@ function createDatabase(role: string | null) {
   const database = {
     calls,
     prepare: (sql: string) => {
-      let values: unknown[] = [];
       const statement = {
-        bind: (...args: unknown[]) => { values = args; return statement; },
+        bind: () => statement,
         first: async () => {
           calls.push(sql);
           if (sql.includes('FROM organization_members')) return role ? { role } : null;
