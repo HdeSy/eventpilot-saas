@@ -303,7 +303,7 @@ function DashboardApp() {
 }
 
 export default function App() {
-  const match = window.location.pathname.match(/^\\/events\\/([^/]+)\\/?$/);
-  if (match) return <PublicEventPage slug={decodeURIComponent(match[1])} />;
+  const pathSegments = window.location.pathname.split('/').filter(Boolean);
+  if (pathSegments[0] === 'events' && pathSegments[1]) return <PublicEventPage slug={decodeURIComponent(pathSegments[1])} />;
   return <DashboardApp />;
 }
