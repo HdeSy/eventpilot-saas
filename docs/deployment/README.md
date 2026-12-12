@@ -5,59 +5,100 @@ EventPilot is configured for a **single Cloudflare Worker** that serves the Reac
 ## Current deployment status
 
 - GitHub CI is the required verification gate. The deploy workflow listens for a successful CI run on `main` and deploys the exact commit tested by that run.
-- The frontend build output is `apps/web/dist`; Wrangler serves it with SPA fallback so routes such as `/events/example` return the app shell.
+- The frontend build output is `apps/web/dist`; Wrangler serves it with SPA fallback.
 - `/api/*` and `/health*` are routed to the Worker.
-- D1 binding remains intentionally commented until the real Cloudflare database is created and its ID is known.
+- The D1 binding for `eventpilot-db` is configured in `apps/api/wrangler.toml` with the database ID supplied during setup.
 - Remote migrations are a separate manual workflow. They are never automatically applied during application deployment.
-- No Cloudflare resource, secret, migration, or production deployment is claimed as completed by this repository change.
+- The repository configuration does not prove that secrets are configured, migrations have been applied, or the Worker is deployed.
 
-## One-time Cloudflare setup
+## Required Cloudflare settings
 
-1. Sign in to the intended Cloudflare account and create a D1 database named `eventpilot-db`.
-2. Copy the actual database ID from the Cloudflare dashboard.
-3. Edit `apps/api/wrangler.toml`: uncomment the `[[d1_databases]]` block, replace `REPLACE_WITH_REAL_DATABASE_ID`, and retain the migrations directory `../../database/migrations`.
-4. In Worker settings, configure these non-secret variables using the final Worker origin:
-   - `APP_ORIGIN`: exact public origin, e.g. `https://eventpilot-api.<your-subdomain>.workers.dev`
-   - `AUTH_BASE_URL`: same origin as above
-5. Set the secret `BETTER_AUTH_SECRET` in Cloudflare Worker secrets. Generate a unique cryptographically random value of at least 32 characters. Do not put it in GitHub files, commits, chat, or `.env.example`.
-6. Create a Cloudflare API token restricted to the account and the permissions required to deploy Workers and manage D1. Store it as the GitHub Actions secret `CLOUDFLARE_API_TOKEN`.
-7. Add GitHub Actions repository variable `CLOUDFLARE_ACCOUNT_ID` with the Cloudflare account ID.
-8. Keep `CLOUDFLARE_DEPLOY_ENABLED` unset/false until the database binding, Worker variables, and secret are configured and reviewed.
+Before deployment, verify the following in the intended Cloudflare account.
 
-## Apply database migrations (manual approval)
+### Worker variables (non-secret)
 
-After creating the D1 database and reviewing the target:
+Set these under the Worker settings. Use the exact origin, without a trailing path:
 
-1. Open **Actions → Apply EventPilot D1 migrations → Run workflow**.
-2. Type exactly `APPLY` in the confirmation field.
-3. Review the migration-list output in the run before relying on the app.
-4. The workflow applies pending migrations in numerical order to the configured remote database.
+- `APP_ENV=production`
+- `APP_ORIGIN=https://eventpilot-api.<your-subdomain>.workers.dev`
+- `AUTH_BASE_URL=https://eventpilot-api.<your-subdomain>.workers.dev`
 
-Cloudflare records applied D1 migrations and creates a backup when migrations are applied. Applying a migration is a database change; verify the target account and database before running it. See [Cloudflare D1 migration commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/) and [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/).
+Replace the example origin with the actual Worker origin. If a custom domain is selected later, update both values to that exact HTTPS origin.
+
+### Worker secret
+
+Set `BETTER_AUTH_SECRET` using Cloudflare's Worker secret management. It must be a unique cryptographically random value of at least 32 characters. Never put the value in Git, GitHub variables, source files, chat, or `.env.example`.
+
+One way to generate a suitable value locally is:
+
+```bash
+openssl rand -base64 48
+```
+
+Copy the generated value directly into the Cloudflare secret field. Do not commit it or paste it into a public issue.
+
+### GitHub Actions settings
+
+In repository **Settings → Secrets and variables → Actions**:
+
+- Secret `CLOUDFLARE_API_TOKEN`: the existing restricted Cloudflare API token.
+- Variable `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account ID.
+- Variable `CLOUDFLARE_DEPLOY_ENABLED`: keep unset or `false` until deployment is separately approved.
+
+Use a least-privilege Cloudflare API token with only the account permissions required for Worker deployment and D1 migration operations. Do not disclose the token.
+
+## Safe test-environment procedure
+
+Do not use the configured production database as a test database.
+
+1. Create a separate disposable D1 database in the intended Cloudflare account, for example `eventpilot-test`.
+2. Record its own database ID and use a separate, temporary Wrangler configuration or an isolated test branch. Do not replace the production database ID in the main branch just to test.
+3. Apply migrations to the disposable database only, after checking the target name and ID.
+4. Verify the migration list, readiness endpoint, authentication, organization isolation, event creation, and public registration using generated demo data.
+5. Export and restore the disposable database into a second empty test database to rehearse recovery.
+6. Delete disposable resources only after test evidence has been recorded and the correct resources have been identified.
+
+The current migration workflow targets the database configured in the checked-in Wrangler file. It must not be run as a test against the production binding. A separate test workflow/configuration should be added before automating test-database migrations.
+
+## Apply production database migrations (manual approval)
+
+This is a production database change and is intentionally separate from application deployment.
+
+Before running it:
+1. Confirm that the configured D1 database name and ID match the intended target in Cloudflare.
+2. Confirm that a recoverable backup/export or approved recovery plan exists.
+3. Review the SQL files in `database/migrations` and the current migration status.
+4. Ensure the GitHub `production` environment has appropriate reviewer protection configured.
+5. Open **Actions → Apply EventPilot D1 migrations → Run workflow**.
+6. Type exactly `APPLY` in the confirmation field.
+7. Inspect the migration-list output and confirm the target before proceeding.
+
+The workflow applies pending migrations to the configured remote database. Do not run it merely to test the workflow. See [Cloudflare D1 migration commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/) and [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/).
 
 ## Enable automatic deployment
 
-Only after the steps above and the D1 migration review are complete:
+Only after configuration review, successful test-environment validation, production migration approval, and functional acceptance:
 
-1. In GitHub repository **Settings → Secrets and variables → Actions**, add the Cloudflare secret and variables listed above.
-2. Set repository variable `CLOUDFLARE_DEPLOY_ENABLED` to `true`.
-3. Push to `main`. The normal CI workflow must pass first; then the deploy workflow publishes that exact tested commit.
-4. Confirm the Worker deployment in Cloudflare and check:
+1. Confirm the Cloudflare secret and GitHub Actions settings listed above.
+2. Confirm production environment protection and the rollback/recovery procedure.
+3. Obtain explicit approval to enable deployment.
+4. Set repository variable `CLOUDFLARE_DEPLOY_ENABLED` to `true`.
+5. Push to `main`. CI must pass first; then the deploy workflow publishes that exact tested commit.
+6. Verify the deployed Worker and check:
    - `/health/live` returns HTTP 200.
-   - `/health/ready` returns HTTP 200 and reports the D1 connection.
+   - `/health/ready` returns HTTP 200 only after D1 is connected and migrations are applied.
    - `/api/v1/plans` returns the plan catalog.
    - The root URL serves the EventPilot app.
-   - Authentication, organization isolation, event creation, and public registration work against the remote D1 database.
+   - Authentication, organization isolation, event creation, and public registration work with generated demo records.
 
 ## Important release caveats
 
 - The current frontend still has unfinished navigation areas and the public participant registration page is not implemented. A public API exists, but the copied `/events/:slug` frontend link must not be advertised as fully usable until that page is implemented and tested.
-- Better Auth's generated D1 schema must be validated against migration `0001` before production use, as documented in the authentication/tenancy guide.
 - Email verification and password-reset delivery are not configured.
 - Storage and API-call metering are not fully enforced yet.
-- Prompt 8 operational tasks (external uptime alerts, load testing, backup/export and restore drill) remain outstanding.
-- Do not use real participant personal data for the academic demo. Use generated demo records only.
+- External uptime alerts, load testing, backup/export and restore drills remain outstanding.
+- Use generated demo data only. Do not use real participant personal data for the academic demo.
 
 ## CI/CD behavior
 
-The deploy workflow is intentionally gated by `CLOUDFLARE_DEPLOY_ENABLED=true`. It uses the exact SHA from the successful CI workflow run, installs dependencies, builds the web and API workspaces, then runs Wrangler deployment. The D1 migration workflow is independent and manual.
+The deploy workflow is gated by `CLOUDFLARE_DEPLOY_ENABLED=true`. It checks out the exact SHA from the successful CI workflow run, installs dependencies with `npm ci`, builds the web and API workspaces, then runs Wrangler deployment. The D1 migration workflow is independent, manual, and targets the configured D1 database.
