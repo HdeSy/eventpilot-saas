@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS events (
   created_by TEXT NOT NULL REFERENCES user(id),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  UNIQUE(organization_id, slug),
+  UNIQUE(slug),
   CHECK(ends_at > starts_at),
   CHECK(registration_closes_at IS NULL OR registration_opens_at IS NULL OR registration_closes_at > registration_opens_at)
 );
