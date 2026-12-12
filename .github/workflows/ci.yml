@@ -19,8 +19,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
       - name: Validate D1 migrations against SQLite
         run: python3 scripts/validate-migrations.py
       - name: Dependency audit report
