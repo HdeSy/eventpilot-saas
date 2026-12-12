@@ -6,7 +6,7 @@ import { rateLimit } from './rate-limit';
 function makeDatabase() {
   const buckets = new Map<string, { count: number; started: number }>();
   return {
-    prepare: (_sql: string) => {
+    prepare: () => {
       let values: unknown[] = [];
       const statement = {
         bind: (...args: unknown[]) => { values = args; return statement; },
