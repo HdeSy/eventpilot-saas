@@ -1,5 +1,5 @@
 -- EventPilot core event management and public registration.
-PRAGMA foreign_keys = ON;
+-- D1 enforces foreign keys by default; no PRAGMA foreign_keys toggle is required.
 
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY NOT NULL,
