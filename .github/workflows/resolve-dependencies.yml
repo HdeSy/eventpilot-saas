@@ -15,6 +15,7 @@ jobs:
   lock:
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -25,7 +26,7 @@ jobs:
         with:
           node-version: 22
       - name: Generate workspace lockfile
-        run: npm install --package-lock-only --ignore-scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Pin Better Auth to the resolved version
         run: |
           node --input-type=commonjs <<'NODE'
