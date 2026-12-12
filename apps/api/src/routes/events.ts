@@ -1,9 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
 
 const eventTypes = ['seminar', 'conference', 'academic', 'sports', 'competition', 'training', 'government', 'cultural', 'organizational', 'other'] as const;
-const createEventSchema = z.object({
+const eventFields = z.object({
   title: z.string().trim().min(3).max(160),
   slug: z.string().trim().toLowerCase().min(3).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().max(10000).default(''),
@@ -14,13 +14,26 @@ const createEventSchema = z.object({
   registrationOpensAt: z.string().datetime().nullable().optional(),
   registrationClosesAt: z.string().datetime().nullable().optional(),
   capacity: z.number().int().positive().nullable().optional(),
-  status: z.enum(['draft', 'published']).default('draft'),
-}).refine((v) => Date.parse(v.endsAt) > Date.parse(v.startsAt), { path: ['endsAt'], message: 'Event end must be after its start.' })
-  .refine((v) => !v.registrationOpensAt || !v.registrationClosesAt || Date.parse(v.registrationClosesAt) > Date.parse(v.registrationOpensAt), {
-    path: ['registrationClosesAt'], message: 'Registration closing must be after opening.',
-  });
+  status: z.enum(['draft', 'published', 'cancelled', 'completed']).default('draft'),
+});
 
-const updateEventSchema = createEventSchema.partial().refine((v) => Object.keys(v).length > 0, 'At least one field is required.');
+const createEventSchema = eventFields
+  .refine((v) => Date.parse(v.endsAt) > Date.parse(v.startsAt), {
+    path: ['endsAt'],
+    message: 'Event end must be after its start.',
+  })
+  .refine(
+    (v) => !v.registrationOpensAt || !v.registrationClosesAt || Date.parse(v.registrationClosesAt) > Date.parse(v.registrationOpensAt),
+    {
+      path: ['registrationClosesAt'],
+      message: 'Registration closing must be after opening.',
+    },
+  );
+
+const updateEventSchema = eventFields.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  'At least one field is required.',
+);
 const registrationSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
   email: z.string().trim().email().max(254),
@@ -34,14 +47,16 @@ const referenceSchema = z.string().trim().min(16).max(80);
 export const eventRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 export const publicEventRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-function db(c: { env: Bindings }) {
+type EventContext = Context<{ Bindings: Bindings; Variables: Variables }>;
+
+function db(c: EventContext) {
   if (!c.env.DB) throw new Error('D1 database binding is not configured.');
   return c.env.DB;
 }
 function canManage(role: string) {
   return ['owner', 'admin', 'event_manager'].includes(role);
 }
-async function membership(c: Parameters<typeof eventRoutes.get>[1] extends never ? never : any, organizationId: string) {
+async function membership(c: EventContext, organizationId: string) {
   return db(c).prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
     .bind(organizationId, c.get('user').id).first<{ role: string }>();
 }
