@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply EventPilot D1 migrations to in-memory SQLite and verify core invariants."""
+"""Apply EventPilot D1 migrations to in-memory SQLite and verify runtime schema invariants."""
 from pathlib import Path
 import sqlite3
 import sys
@@ -25,21 +25,77 @@ for migration in files:
         fail(f"{migration.name}: {exc}")
     print(f"Applied locally: {migration.name}")
 
-expected = {
-    "user": {"id": "TEXT", "name": "TEXT", "email": "TEXT",
-             "emailVerified": "INTEGER", "createdAt": "INTEGER", "updatedAt": "INTEGER"},
-    "session": {"id": "TEXT", "expiresAt": "INTEGER", "token": "TEXT",
-                "createdAt": "INTEGER", "updatedAt": "INTEGER", "userId": "TEXT"},
-    "account": {"id": "TEXT", "accountId": "TEXT", "providerId": "TEXT",
-                "userId": "TEXT", "createdAt": "INTEGER", "updatedAt": "INTEGER"},
-    "verification": {"id": "TEXT", "identifier": "TEXT", "value": "TEXT",
-                     "expiresAt": "INTEGER"},
+# The Worker passes Cloudflare D1 directly to Better Auth, so it uses
+# Better Auth's native Kysely/D1 schema names (camelCase). The generated
+# Drizzle file is a separate ORM representation and maps these names to
+# snake_case SQL identifiers; do not compare its physical names to D1.
+expected_columns = {
+    "user": {
+        "id": ("TEXT", True), "name": ("TEXT", True), "email": ("TEXT", True),
+        "emailVerified": ("INTEGER", True), "image": ("TEXT", False),
+        "createdAt": ("INTEGER", True), "updatedAt": ("INTEGER", True),
+    },
+    "session": {
+        "id": ("TEXT", True), "expiresAt": ("INTEGER", True), "token": ("TEXT", True),
+        "createdAt": ("INTEGER", True), "updatedAt": ("INTEGER", True),
+        "ipAddress": ("TEXT", False), "userAgent": ("TEXT", False), "userId": ("TEXT", True),
+    },
+    "account": {
+        "id": ("TEXT", True), "accountId": ("TEXT", True), "providerId": ("TEXT", True),
+        "userId": ("TEXT", True), "accessToken": ("TEXT", False),
+        "refreshToken": ("TEXT", False), "idToken": ("TEXT", False),
+        "accessTokenExpiresAt": ("INTEGER", False), "refreshTokenExpiresAt": ("INTEGER", False),
+        "scope": ("TEXT", False), "password": ("TEXT", False),
+        "createdAt": ("INTEGER", True), "updatedAt": ("INTEGER", True),
+    },
+    "verification": {
+        "id": ("TEXT", True), "identifier": ("TEXT", True), "value": ("TEXT", True),
+        "expiresAt": ("INTEGER", True), "createdAt": ("INTEGER", True),
+        "updatedAt": ("INTEGER", True),
+    },
 }
-for table, columns in expected.items():
-    actual = {row[1]: row[2].upper() for row in db.execute(f'PRAGMA table_info("{table}")')}
-    for column, expected_type in columns.items():
-        if actual.get(column) != expected_type:
-            fail(f"{table}.{column}: expected {expected_type}, found {actual.get(column)!r}")
+
+for table, expected in expected_columns.items():
+    rows = db.execute(f'PRAGMA table_info("{table}")').fetchall()
+    actual = {row[1]: (row[2].upper(), bool(row[3])) for row in rows}
+    if set(actual) != set(expected):
+        fail(f"{table}: column set mismatch; missing={sorted(set(expected)-set(actual))}, extra={sorted(set(actual)-set(expected))}")
+    for column, definition in expected.items():
+        if actual[column] != definition:
+            fail(f"{table}.{column}: expected type/not-null {definition}, found {actual[column]}")
+
+def unique_index_columns(table: str) -> set[tuple[str, ...]]:
+    found = set()
+    for row in db.execute(f'PRAGMA index_list("{table}")'):
+        if row[2]:
+            found.add(tuple(item[2] for item in db.execute(f'PRAGMA index_info("{row[1]}")')))
+    return found
+
+for table, columns in {
+    "user": {("email",)},
+    "session": {("token",)},
+}.items():
+    indexes = unique_index_columns(table)
+    if not columns.issubset(indexes):
+        fail(f"{table}: missing unique index for {columns - indexes}")
+
+for table, index_name, columns in [
+    ("session", "session_userId_idx", ("userId",)),
+    ("account", "account_userId_idx", ("userId",)),
+    ("verification", "verification_identifier_idx", ("identifier",)),
+]:
+    index_rows = db.execute(f'PRAGMA index_list("{table}")').fetchall()
+    if not any(row[1] == index_name for row in index_rows):
+        fail(f"{table}: missing index {index_name}")
+    actual_columns = tuple(row[2] for row in db.execute(f'PRAGMA index_info("{index_name}")'))
+    if actual_columns != columns:
+        fail(f"{index_name}: expected columns {columns}, found {actual_columns}")
+
+for table in ("session", "account"):
+    fks = db.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    if not any(row[2] == "user" and row[3] == "userId" and row[4] == "id"
+               and row[6].upper() == "CASCADE" for row in fks):
+        fail(f"{table}: missing cascading userId -> user.id foreign key")
 
 required_tables = {
     "organizations", "organization_members", "organization_invitations",
@@ -62,4 +118,8 @@ foreign_key_errors = db.execute("PRAGMA foreign_key_check").fetchall()
 if foreign_key_errors:
     fail(f"foreign key violations: {foreign_key_errors!r}")
 
-print(f"Validated {len(files)} migrations, Better Auth core columns, {len(required_tables)} application tables, 3 plans, and foreign keys.")
+print(
+    f"Validated {len(files)} migrations, all {sum(map(len, expected_columns.values()))} "
+    f"Better Auth D1 columns, required indexes and cascading foreign keys, "
+    f"{len(required_tables)} application tables, and 3 plans."
+)
