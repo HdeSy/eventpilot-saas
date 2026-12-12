@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { createAuth } from './lib/auth';
@@ -55,7 +55,7 @@ app.use(
 
 app.get('/health/live', (c) => c.json({ status: 'ok', application: 'eventpilot-api', requestId: c.get('requestId'), timestamp: new Date().toISOString() }));
 
-const readinessHandler = async (c: Parameters<Parameters<typeof app.get>[1]>[0]) => {
+const readinessHandler = async (c: Context<{ Bindings: Bindings; Variables: Variables }>) => {
   if (!c.env.DB) return c.json({ status: 'not_ready', application: 'eventpilot-api', database: 'not_configured', requestId: c.get('requestId'), timestamp: new Date().toISOString() }, 503);
   try {
     await c.env.DB.prepare('SELECT 1 AS ok').first();
