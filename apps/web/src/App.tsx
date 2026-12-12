@@ -1,4 +1,5 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 
 type User = { id: string; name: string; email: string };
 type Organization = { id: string; name: string; slug: string; role?: string };
