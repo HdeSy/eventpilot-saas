@@ -195,7 +195,7 @@ export default function Competitions({ organizationId, events }: { organizationI
         </div>
       </div>}
     </div>}
-    {selectedId && detail && <CompetitionResults organizationId={organizationId} competitionId={selectedId} competitionStatus={detail.competition.status} />}
+    {selectedId && detail && <CompetitionResults organizationId={organizationId} competitionId={selectedId} />}
     {!items.length && <div className="empty-events"><strong>No competitions yet</strong><p>Create your first competition using the form above.</p></div>}
   </section>;
 }
