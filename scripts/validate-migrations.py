@@ -15,8 +15,8 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 8:
-    fail(f"expected 8 numbered migrations, found {len(files)}")
+if len(files) != 9:
+    fail(f"expected 9 numbered migrations, found {len(files)}")
 
 for migration in files:
     if migration.name == "0007_trial_and_plan_entitlements.sql":
@@ -129,6 +129,7 @@ required_tables = {
     "organization_subscriptions", "subscription_invoices", "usage_counters",
     "request_rate_limits", "competitions", "competition_categories",
     "competition_criteria", "competition_judges", "competition_entries",
+    "competition_scorecards", "competition_score_items", "competition_scoring_audit",
 }
 actual_tables = {row[0] for row in db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'"
