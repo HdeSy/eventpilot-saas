@@ -11,7 +11,7 @@ const eventRow = {
   status: 'published', created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z',
 };
 
-function createDatabase() {
+function createDatabase(subscriptionStatus = 'active', periodEnd = '2027-12-01T00:00:00.000Z') {
   const database = {
     prepare: (sql: string) => {
       const statement = {
@@ -20,16 +20,16 @@ function createDatabase() {
         first: async () => {
           if (sql.includes('FROM events')) return eventRow;
           if (sql.includes('FROM organization_subscriptions')) return {
-            id: 'sub-1', organization_id: 'org-1', plan_id: 'plan_standard', status: 'active',
+            id: 'sub-1', organization_id: 'org-1', plan_id: 'plan_standard', status: subscriptionStatus,
             billing_cycle: 'monthly', trial_started_at: null, trial_ends_at: null,
-            current_period_start: '2026-12-01T00:00:00.000Z', current_period_end: '2027-12-01T00:00:00.000Z',
+            current_period_start: '2026-12-01T00:00:00.000Z', current_period_end: periodEnd,
             grace_ends_at: null, cancel_at_period_end: 0, plan_code: 'standard', plan_name: 'Standard',
             max_members: 15, registrations_per_month: -1, storage_mb: 2048, api_calls_per_day: 1000,
             features_json: '[]',
           };
           if (sql.includes('SELECT COUNT(*) AS total FROM event_registrations')) return { total: 0 };
           if (sql.includes('FROM event_registrations r INNER JOIN events e')) return {
-            full_name: 'Test Participant', email: 'participant@example.com', affiliation: 'Test University',
+            full_name: 'Test Participant', email: 'participant@example.com', organization_id: 'org-1', affiliation: 'Test University',
             category: 'Bachelor', team_name: 'Team A', status: 'pending',
             registered_at: '2026-12-12T00:00:00.000Z', event_title: 'Public Test Event',
           };
@@ -86,4 +86,27 @@ describe('public event registration API', () => {
     expect(lookupBody.registration.fullName).toBe('Test Participant');
     expect(lookupBody.registration.eventTitle).toBe('Public Test Event');
   });
+  it('hides public event details when the organization subscription is expired', async () => {
+    const response = await createApp().request('/api/v1/public/events/public-test-event', {}, {
+      APP_ENV: 'test',
+      DB: createDatabase('expired', '2000-01-01T00:00:00.000Z') as unknown as D1Database,
+    });
+    expect(response.status).toBe(404);
+  });
+
+  it('rejects public registration when the organization subscription is expired', async () => {
+    const response = await createApp().request('/api/v1/public/events/public-test-event/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Test Participant', email: 'participant@example.com',
+        contactNumber: '', affiliation: 'Test University', category: 'Bachelor', teamName: 'Team A',
+      }),
+    }, {
+      APP_ENV: 'test',
+      DB: createDatabase('expired', '2000-01-01T00:00:00.000Z') as unknown as D1Database,
+    });
+    expect(response.status).toBe(404);
+  });
+
 });
