@@ -45,7 +45,10 @@ async function audit(c: ScoringContext, values: {
 }
 
 // Judges see only competitions assigned to them, and only entries belonging to those competitions.
-scoringRoutes.get('/judge/assignments', async (c) => {
+scoringRoutes.get('/organizations/:organizationId/judge/assignments', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const m = await member(c, organizationId);
+  if (!m) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
   const userId = c.get('user').id;
   const rows = await db(c).prepare(`SELECT c.id AS competition_id,c.name AS competition_name,c.status AS competition_status,
       c.organization_id,o.name AS organization_name,e.title AS event_title,
@@ -54,7 +57,7 @@ scoringRoutes.get('/judge/assignments', async (c) => {
     INNER JOIN competitions c ON c.id=j.competition_id
     INNER JOIN organizations o ON o.id=c.organization_id
     INNER JOIN events e ON e.id=c.event_id
-    WHERE j.user_id=? ORDER BY c.created_at DESC`).bind(userId).all<Record<string,unknown>>();
+    WHERE j.user_id=? AND c.organization_id=? ORDER BY c.created_at DESC`).bind(userId, organizationId).all<Record<string,unknown>>();
   return c.json({ assignments: rows.results });
 });
 
@@ -140,6 +143,9 @@ scoringRoutes.put('/organizations/:organizationId/competitions/:competitionId/en
 
 scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/entries/:entryId/score/submit', async (c) => {
   const organizationId=c.req.param('organizationId'), competitionId=c.req.param('competitionId'), entryId=c.req.param('entryId');
+  const competition=await getCompetition(c,organizationId,competitionId);
+  if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+  if(competition.status!=='open' || competition.results_published_at) return c.json({error:{code:'SCORING_CLOSED',message:'This competition is not accepting score submissions.'}},409);
   if(!await isAssigned(c,organizationId,competitionId,c.get('user').id))
     return c.json({error:{code:'FORBIDDEN',message:'Only an assigned judge can submit this scorecard.'}},403);
   const result=await db(c).prepare(`UPDATE competition_scorecards SET status='submitted',submitted_at=?,updated_at=?
