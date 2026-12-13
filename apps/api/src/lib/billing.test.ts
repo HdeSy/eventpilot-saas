@@ -39,6 +39,17 @@ describe('billing helpers', () => {
       storageMb: 20480,
       apiCallsPerDay: 10000,
       features: ['events', 'reports'],
+      entitlements: {
+        maxActiveEvents: -1,
+        maxParticipantsPerEvent: -1,
+        maxCompetitionCategories: -1,
+        maxJudgesPerEvent: -1,
+        maxCertificates: -1,
+        maxSavedTemplates: -1,
+        liveResults: true,
+        csvExport: true,
+        reportsLevel: 'advanced',
+      },
     });
   });
 });
