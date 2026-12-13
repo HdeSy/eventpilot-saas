@@ -1,0 +1,234 @@
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import type { Bindings, Variables } from '../index';
+
+export const scoringRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+type ScoringContext = Context<{ Bindings: Bindings; Variables: Variables }>;
+function db(c: ScoringContext) {
+  if (!c.env.DB) throw new Error('D1 database binding is not configured.');
+  return c.env.DB;
+}
+async function member(c: ScoringContext, organizationId: string) {
+  return db(c).prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, c.get('user').id).first<{ role: string }>();
+}
+function manager(role: string) { return ['owner','admin','event_manager'].includes(role); }
+function bad(c: ScoringContext, parsed: { error: { flatten: () => unknown } }) {
+  return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
+}
+const draftSchema = z.object({
+  scores: z.array(z.object({
+    criterionId: z.string().min(1).max(128),
+    score: z.number().finite().min(0).max(1000),
+    comment: z.string().max(2000).default(''),
+  })).min(1).max(50),
+});
+const publishSchema = z.object({ published: z.boolean() });
+
+async function getCompetition(c: ScoringContext, organizationId: string, competitionId: string) {
+  return db(c).prepare('SELECT id, status, results_published_at FROM competitions WHERE organization_id=? AND id=?')
+    .bind(organizationId, competitionId).first<{id:string;status:string;results_published_at:string|null}>();
+}
+async function isAssigned(c: ScoringContext, organizationId: string, competitionId: string, userId: string) {
+  return db(c).prepare('SELECT id FROM competition_judges WHERE organization_id=? AND competition_id=? AND user_id=?')
+    .bind(organizationId, competitionId, userId).first();
+}
+async function audit(c: ScoringContext, values: {
+  organizationId:string; competitionId:string; entryId?:string|null; scorecardId?:string|null;
+  action:'draft_saved'|'submitted'|'locked'|'results_published'|'results_unpublished'; details?:unknown;
+}) {
+  await db(c).prepare(`INSERT INTO competition_scoring_audit
+    (id,organization_id,competition_id,entry_id,scorecard_id,actor_user_id,action,details_json,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?)`)
+    .bind(crypto.randomUUID(),values.organizationId,values.competitionId,values.entryId??null,
+      values.scorecardId??null,c.get('user').id,values.action,JSON.stringify(values.details??{}),new Date().toISOString()).run();
+}
+
+// Judges see only competitions assigned to them, and only entries belonging to those competitions.
+scoringRoutes.get('/judge/assignments', async (c) => {
+  const userId = c.get('user').id;
+  const rows = await db(c).prepare(`SELECT c.id AS competition_id,c.name AS competition_name,c.status AS competition_status,
+      c.organization_id,o.name AS organization_name,e.title AS event_title,
+      (SELECT COUNT(*) FROM competition_entries ce WHERE ce.competition_id=c.id) AS entry_count
+    FROM competition_judges j
+    INNER JOIN competitions c ON c.id=j.competition_id
+    INNER JOIN organizations o ON o.id=c.organization_id
+    INNER JOIN events e ON e.id=c.event_id
+    WHERE j.user_id=? ORDER BY c.created_at DESC`).bind(userId).all<Record<string,unknown>>();
+  return c.json({ assignments: rows.results });
+});
+
+scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/judging', async (c) => {
+  const organizationId=c.req.param('organizationId'), competitionId=c.req.param('competitionId');
+  const m=await member(c,organizationId);
+  if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
+  const isManager=manager(m.role);
+  if(!isManager && !await isAssigned(c,organizationId,competitionId,c.get('user').id))
+    return c.json({error:{code:'FORBIDDEN',message:'You are not assigned to judge this competition.'}},403);
+  const competition=await getCompetition(c,organizationId,competitionId);
+  if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+  const [criteria,entries]=await Promise.all([
+    db(c).prepare('SELECT id,name,description,max_score,weight_percent,sort_order FROM competition_criteria WHERE organization_id=? AND competition_id=? ORDER BY sort_order,name').bind(organizationId,competitionId).all(),
+    db(c).prepare(`SELECT ce.id,ce.category_id,cc.name AS category_name,r.full_name,r.team_name,r.affiliation
+      FROM competition_entries ce INNER JOIN competition_categories cc ON cc.id=ce.category_id
+      INNER JOIN event_registrations r ON r.id=ce.registration_id
+      WHERE ce.organization_id=? AND ce.competition_id=? ORDER BY cc.sort_order,r.full_name`).bind(organizationId,competitionId).all(),
+  ]);
+  const scorecards=await db(c).prepare(`SELECT id,entry_id,status,total_weighted_score,submitted_at,locked_at
+    FROM competition_scorecards WHERE organization_id=? AND competition_id=? AND judge_user_id=?`)
+    .bind(organizationId,competitionId,c.get('user').id).all<Record<string,unknown>>();
+  const items=await db(c).prepare(`SELECT si.scorecard_id,si.criterion_id,si.score,si.comment
+    FROM competition_score_items si INNER JOIN competition_scorecards sc ON sc.id=si.scorecard_id
+    WHERE sc.organization_id=? AND sc.competition_id=? AND sc.judge_user_id=?`)
+    .bind(organizationId,competitionId,c.get('user').id).all();
+  return c.json({competition,criteria:criteria.results,entries:entries.results,scorecards:scorecards.results,scoreItems:items.results});
+});
+
+scoringRoutes.put('/organizations/:organizationId/competitions/:competitionId/entries/:entryId/score', async (c) => {
+  const organizationId=c.req.param('organizationId'), competitionId=c.req.param('competitionId'), entryId=c.req.param('entryId');
+  const m=await member(c,organizationId);
+  if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
+  if(!await isAssigned(c,organizationId,competitionId,c.get('user').id))
+    return c.json({error:{code:'FORBIDDEN',message:'Only an assigned judge can score this competition.'}},403);
+  const competition=await getCompetition(c,organizationId,competitionId);
+  if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+  if(competition.status!=='open') return c.json({error:{code:'SCORING_CLOSED',message:'Scoring is available only while the competition is open.'}},409);
+  if(competition.results_published_at) return c.json({error:{code:'RESULTS_PUBLISHED',message:'Scores cannot be changed after results are published.'}},409);
+  const parsed=draftSchema.safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success) return bad(c,parsed);
+  const entry=await db(c).prepare('SELECT id FROM competition_entries WHERE organization_id=? AND competition_id=? AND id=?')
+    .bind(organizationId,competitionId,entryId).first();
+  if(!entry) return c.json({error:{code:'ENTRY_NOT_FOUND',message:'Competition entry not found.'}},404);
+  const criteria=await db(c).prepare('SELECT id,max_score,weight_percent FROM competition_criteria WHERE organization_id=? AND competition_id=?')
+    .bind(organizationId,competitionId).all<{id:string;max_score:number;weight_percent:number}>();
+  if(!criteria.results.length) return c.json({error:{code:'CRITERIA_REQUIRED',message:'Configure judging criteria before scoring.'}},409);
+  if(criteria.results.reduce((s,x)=>s+Number(x.weight_percent),0)<99.999)
+    return c.json({error:{code:'CRITERIA_WEIGHTS_INCOMPLETE',message:'Judging criteria weights must total 100% before scoring.'}},409);
+  const byId=new Map(criteria.results.map(x=>[x.id,x]));
+  if(parsed.data.scores.length!==criteria.results.length || new Set(parsed.data.scores.map(x=>x.criterionId)).size!==criteria.results.length)
+    return c.json({error:{code:'SCORECARD_INCOMPLETE',message:'Provide exactly one score for every judging criterion.'}},400);
+  for(const score of parsed.data.scores){
+    const criterion=byId.get(score.criterionId);
+    if(!criterion) return c.json({error:{code:'INVALID_CRITERION',message:'A selected criterion does not belong to this competition.'}},400);
+    if(score.score>Number(criterion.max_score)) return c.json({error:{code:'SCORE_OUT_OF_RANGE',message:`Score for a criterion cannot exceed ${criterion.max_score}.`}},400);
+  }
+  const existing=await db(c).prepare('SELECT id,status FROM competition_scorecards WHERE organization_id=? AND competition_id=? AND entry_id=? AND judge_user_id=?')
+    .bind(organizationId,competitionId,entryId,c.get('user').id).first<{id:string;status:string}>();
+  if(existing && existing.status!=='draft') return c.json({error:{code:'SCORECARD_IMMUTABLE',message:'Submitted or locked scorecards cannot be edited.'}},409);
+  const now=new Date().toISOString(), scorecardId=existing?.id??crypto.randomUUID();
+  const weighted=parsed.data.scores.reduce((sum,item)=>{
+    const criterion=byId.get(item.criterionId)!;
+    return sum+(item.score/Number(criterion.max_score))*Number(criterion.weight_percent);
+  },0);
+  const statements=[
+    db(c).prepare(`INSERT INTO competition_scorecards
+      (id,organization_id,competition_id,entry_id,judge_user_id,status,total_weighted_score,created_at,updated_at)
+      VALUES (?,?,?,?,?,'draft',?,?,?)
+      ON CONFLICT(competition_id,entry_id,judge_user_id) DO UPDATE SET total_weighted_score=excluded.total_weighted_score,updated_at=excluded.updated_at
+      WHERE competition_scorecards.status='draft'`).bind(scorecardId,organizationId,competitionId,entryId,c.get('user').id,weighted,now,now),
+    db(c).prepare('DELETE FROM competition_score_items WHERE organization_id=? AND scorecard_id=?').bind(organizationId,scorecardId),
+    ...parsed.data.scores.map(item=>db(c).prepare(`INSERT INTO competition_score_items
+      (id,organization_id,scorecard_id,criterion_id,score,comment,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`)
+      .bind(crypto.randomUUID(),organizationId,scorecardId,item.criterionId,item.score,item.comment,now,now)),
+    db(c).prepare(`INSERT INTO competition_scoring_audit
+      (id,organization_id,competition_id,entry_id,scorecard_id,actor_user_id,action,details_json,created_at)
+      VALUES (?,?,?,?,?,?,'draft_saved',?,?)`).bind(crypto.randomUUID(),organizationId,competitionId,entryId,scorecardId,c.get('user').id,JSON.stringify({weightedScore:weighted}),now),
+  ];
+  await db(c).batch(statements);
+  return c.json({saved:true,scorecardId,weightedScore:Number(weighted.toFixed(4))});
+});
+
+scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/entries/:entryId/score/submit', async (c) => {
+  const organizationId=c.req.param('organizationId'), competitionId=c.req.param('competitionId'), entryId=c.req.param('entryId');
+  if(!await isAssigned(c,organizationId,competitionId,c.get('user').id))
+    return c.json({error:{code:'FORBIDDEN',message:'Only an assigned judge can submit this scorecard.'}},403);
+  const result=await db(c).prepare(`UPDATE competition_scorecards SET status='submitted',submitted_at=?,updated_at=?
+    WHERE organization_id=? AND competition_id=? AND entry_id=? AND judge_user_id=? AND status='draft'
+    AND (SELECT COUNT(*) FROM competition_score_items i WHERE i.scorecard_id=competition_scorecards.id)=
+        (SELECT COUNT(*) FROM competition_criteria cr WHERE cr.organization_id=? AND cr.competition_id=?)`)
+    .bind(new Date().toISOString(),new Date().toISOString(),organizationId,competitionId,entryId,c.get('user').id,organizationId,competitionId).run();
+  if(!result.meta.changes) return c.json({error:{code:'SCORECARD_NOT_READY',message:'Save a complete scorecard before submitting. Submitted scorecards cannot be edited.'}},409);
+  const card=await db(c).prepare('SELECT id FROM competition_scorecards WHERE organization_id=? AND competition_id=? AND entry_id=? AND judge_user_id=?')
+    .bind(organizationId,competitionId,entryId,c.get('user').id).first<{id:string}>();
+  await audit(c,{organizationId,competitionId,entryId,scorecardId:card?.id,action:'submitted'});
+  return c.json({submitted:true});
+});
+
+scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/scorecards/:scorecardId/lock', async (c) => {
+  const organizationId=c.req.param('organizationId'),competitionId=c.req.param('competitionId');
+  const m=await member(c,organizationId);
+  if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
+  if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can lock submitted scorecards.'}},403);
+  const result=await db(c).prepare(`UPDATE competition_scorecards SET status='locked',locked_at=?,updated_at=?
+    WHERE organization_id=? AND competition_id=? AND id=? AND status='submitted'`)
+    .bind(new Date().toISOString(),new Date().toISOString(),organizationId,competitionId,c.req.param('scorecardId')).run();
+  if(!result.meta.changes) return c.json({error:{code:'SCORECARD_NOT_SUBMITTED',message:'Only submitted scorecards can be locked.'}},409);
+  await audit(c,{organizationId,competitionId,scorecardId:c.req.param('scorecardId'),action:'locked'});
+  return c.json({locked:true});
+});
+
+// Rankings are computed from the average of submitted/locked judge totals.
+// Ties remain tied; no arbitrary participant-name tie-break is presented as a sporting result.
+scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/results', async (c) => {
+  const organizationId=c.req.param('organizationId'),competitionId=c.req.param('competitionId');
+  const m=await member(c,organizationId);
+  if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
+  if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can view results.'}},403);
+  const competition=await getCompetition(c,organizationId,competitionId);
+  if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+  const rows=await db(c).prepare(`SELECT ce.id AS entry_id,r.full_name,r.team_name,cc.name AS category_name,
+      COUNT(sc.id) AS submitted_judges,AVG(sc.total_weighted_score) AS average_score,
+      MIN(sc.total_weighted_score) AS lowest_score,MAX(sc.total_weighted_score) AS highest_score
+    FROM competition_entries ce
+    INNER JOIN event_registrations r ON r.id=ce.registration_id
+    INNER JOIN competition_categories cc ON cc.id=ce.category_id
+    LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id AND sc.competition_id=ce.competition_id
+      AND sc.entry_id=ce.id AND sc.status IN ('submitted','locked')
+    WHERE ce.organization_id=? AND ce.competition_id=?
+    GROUP BY ce.id,r.full_name,r.team_name,cc.name ORDER BY cc.name,average_score DESC`)
+    .bind(organizationId,competitionId).all<Record<string,unknown>>();
+  const byCategory=new Map<string,Record<string,unknown>[]>();
+  for(const row of rows.results){const key=String(row.category_name);const group=byCategory.get(key)??[];group.push(row);byCategory.set(key,group);}
+  const rankings=[...byCategory.entries()].map(([category,items])=>{
+    let prior:number|null=null,rank=0;
+    const ranked=items.map((item,index)=>{
+      const score=item.average_score===null?null:Number(item.average_score);
+      if(score!==null && (prior===null || Math.abs(score-prior)>0.000001)) rank=index+1;
+      prior=score;
+      return {...item,rank:score===null?null:rank,average_score:score===null?null:Number(score.toFixed(4)),
+        lowest_score:item.lowest_score===null?null:Number(Number(item.lowest_score).toFixed(4)),
+        highest_score:item.highest_score===null?null:Number(Number(item.highest_score).toFixed(4))};
+    });
+    return {category,entries:ranked};
+  });
+  return c.json({published:Boolean(competition.results_published_at),publishedAt:competition.results_published_at,rankings});
+});
+
+scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/results/publication', async (c) => {
+  const organizationId=c.req.param('organizationId'),competitionId=c.req.param('competitionId');
+  const m=await member(c,organizationId);
+  if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
+  if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can publish results.'}},403);
+  const parsed=publishSchema.safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success) return bad(c,parsed);
+  const competition=await getCompetition(c,organizationId,competitionId);
+  if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+  const now=new Date().toISOString(), publishedAt=parsed.data.published?now:null;
+  await db(c).prepare('UPDATE competitions SET results_published_at=?,updated_at=? WHERE organization_id=? AND id=?')
+    .bind(publishedAt,now,organizationId,competitionId).run();
+  await audit(c,{organizationId,competitionId,action:parsed.data.published?'results_published':'results_unpublished'});
+  return c.json({published:parsed.data.published,publishedAt});
+});
+
+scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/scoring-history', async (c) => {
+  const organizationId=c.req.param('organizationId'),competitionId=c.req.param('competitionId');
+  const m=await member(c,organizationId);
+  if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
+  if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can view scoring history.'}},403);
+  const rows=await db(c).prepare(`SELECT a.id,a.entry_id,a.scorecard_id,a.actor_user_id,u.name AS actor_name,
+      a.action,a.details_json,a.created_at
+    FROM competition_scoring_audit a INNER JOIN user u ON u.id=a.actor_user_id
+    WHERE a.organization_id=? AND a.competition_id=? ORDER BY a.created_at DESC LIMIT 500`)
+    .bind(organizationId,competitionId).all();
+  return c.json({history:rows.results});
+});
