@@ -213,6 +213,7 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
       INNER JOIN event_registrations r ON r.id=ce.registration_id
       INNER JOIN competition_categories cc ON cc.id=ce.category_id
       CROSS JOIN competition_judges j
+      INNER JOIN organization_members judge_member ON judge_member.organization_id=j.organization_id AND judge_member.user_id=j.user_id AND judge_member.role='judge'
       INNER JOIN user u ON u.id=j.user_id
       LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id
         AND sc.competition_id=ce.competition_id AND sc.entry_id=ce.id AND sc.judge_user_id=j.user_id
