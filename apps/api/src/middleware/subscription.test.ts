@@ -10,7 +10,7 @@ function createDatabase(role: string, status: string, trialEndsAt: string | null
     prepare: (sql: string) => {
       calls.push(sql);
       const statement = {
-        bind: (..._values: unknown[]) => statement,
+        bind: () => statement,
         first: async () => {
           if (sql.includes('FROM organization_members')) return { role };
           if (sql.includes('FROM organization_subscriptions')) return {
