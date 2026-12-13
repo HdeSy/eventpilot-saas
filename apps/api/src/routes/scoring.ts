@@ -30,7 +30,9 @@ async function getCompetition(c: ScoringContext, organizationId: string, competi
     .bind(organizationId, competitionId).first<{id:string;status:string;results_published_at:string|null}>();
 }
 async function isAssigned(c: ScoringContext, organizationId: string, competitionId: string, userId: string) {
-  return db(c).prepare('SELECT id FROM competition_judges WHERE organization_id=? AND competition_id=? AND user_id=?')
+  return db(c).prepare(`SELECT j.id FROM competition_judges j
+    INNER JOIN organization_members m ON m.organization_id=j.organization_id AND m.user_id=j.user_id AND m.role='judge'
+    WHERE j.organization_id=? AND j.competition_id=? AND j.user_id=?`)
     .bind(organizationId, competitionId, userId).first();
 }
 async function audit(c: ScoringContext, values: {
@@ -54,6 +56,7 @@ scoringRoutes.get('/organizations/:organizationId/judge/assignments', async (c) 
       c.organization_id,o.name AS organization_name,e.title AS event_title,
       (SELECT COUNT(*) FROM competition_entries ce WHERE ce.competition_id=c.id) AS entry_count
     FROM competition_judges j
+    INNER JOIN organization_members om ON om.organization_id=j.organization_id AND om.user_id=j.user_id AND om.role='judge'
     INNER JOIN competitions c ON c.id=j.competition_id
     INNER JOIN organizations o ON o.id=c.organization_id
     INNER JOIN events e ON e.id=c.event_id
@@ -197,6 +200,8 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
       FROM competition_score_items si
       INNER JOIN competition_scorecards sc ON sc.id=si.scorecard_id AND sc.organization_id=si.organization_id
       INNER JOIN user u ON u.id=sc.judge_user_id
+      INNER JOIN competition_judges assigned ON assigned.organization_id=sc.organization_id AND assigned.competition_id=sc.competition_id AND assigned.user_id=sc.judge_user_id
+      INNER JOIN organization_members judge_member ON judge_member.organization_id=assigned.organization_id AND judge_member.user_id=assigned.user_id AND judge_member.role='judge'
       INNER JOIN competition_criteria cr ON cr.id=si.criterion_id AND cr.organization_id=si.organization_id
       WHERE sc.organization_id=? AND sc.competition_id=?
       ORDER BY sc.entry_id,u.name,cr.sort_order,cr.name`)
@@ -221,7 +226,7 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
       INNER JOIN event_registrations r ON r.id=ce.registration_id
       INNER JOIN competition_categories cc ON cc.id=ce.category_id
       LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id AND sc.competition_id=ce.competition_id
-        AND sc.entry_id=ce.id AND sc.status IN ('submitted','locked')
+        AND sc.entry_id=ce.id AND sc.status IN ('submitted','locked')\n        AND EXISTS (SELECT 1 FROM competition_judges assigned WHERE assigned.organization_id=sc.organization_id AND assigned.competition_id=sc.competition_id AND assigned.user_id=sc.judge_user_id)\n        AND EXISTS (SELECT 1 FROM organization_members judge_member WHERE judge_member.organization_id=sc.organization_id AND judge_member.user_id=sc.judge_user_id AND judge_member.role='judge')
       WHERE ce.organization_id=? AND ce.competition_id=?
       GROUP BY ce.id,r.full_name,r.team_name,cc.name ORDER BY cc.name,average_score DESC`)
       .bind(organizationId,competitionId).all<Record<string,unknown>>(),
