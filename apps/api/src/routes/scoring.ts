@@ -229,7 +229,8 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
       INNER JOIN competition_categories cc ON cc.id=ce.category_id
       LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id AND sc.competition_id=ce.competition_id
         AND sc.entry_id=ce.id AND sc.status IN ('submitted','locked')
-        AND EXISTS (SELECT 1 FROM competition_judges assigned WHERE assigned.organization_id=sc.organization_id AND assigned.competition_id=sc.competition_id AND assigned.user_id=sc.judge_user_id)\n        AND EXISTS (SELECT 1 FROM organization_members judge_member WHERE judge_member.organization_id=sc.organization_id AND judge_member.user_id=sc.judge_user_id AND judge_member.role='judge')
+        AND EXISTS (SELECT 1 FROM competition_judges assigned WHERE assigned.organization_id=sc.organization_id AND assigned.competition_id=sc.competition_id AND assigned.user_id=sc.judge_user_id)
+        AND EXISTS (SELECT 1 FROM organization_members judge_member WHERE judge_member.organization_id=sc.organization_id AND judge_member.user_id=sc.judge_user_id AND judge_member.role='judge')
       WHERE ce.organization_id=? AND ce.competition_id=?
       GROUP BY ce.id,r.full_name,r.team_name,cc.name ORDER BY cc.name,average_score DESC`)
       .bind(organizationId,competitionId).all<Record<string,unknown>>(),
