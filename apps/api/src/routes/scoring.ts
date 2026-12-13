@@ -191,6 +191,7 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
     db(c).prepare('SELECT id,name,max_score,weight_percent FROM competition_criteria WHERE organization_id=? AND competition_id=? ORDER BY sort_order,name')
       .bind(organizationId,competitionId).all<{id:string;name:string;max_score:number;weight_percent:number}>(),
     db(c).prepare(`SELECT j.user_id,u.name,u.email FROM competition_judges j
+      INNER JOIN organization_members judge_member ON judge_member.organization_id=j.organization_id AND judge_member.user_id=j.user_id AND judge_member.role='judge'
       INNER JOIN user u ON u.id=j.user_id WHERE j.organization_id=? AND j.competition_id=? ORDER BY u.name`)
       .bind(organizationId,competitionId).all<Record<string,unknown>>(),
     db(c).prepare('SELECT COUNT(*) AS total FROM competition_entries WHERE organization_id=? AND competition_id=?')
@@ -278,8 +279,9 @@ scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/r
         .bind(organizationId,competitionId).first<{total:number;weight:number}>(),
       db(c).prepare(`SELECT
           (SELECT COUNT(*) FROM competition_entries WHERE organization_id=? AND competition_id=?) AS entries,
-          (SELECT COUNT(*) FROM competition_judges WHERE organization_id=? AND competition_id=?) AS judges,
+          (SELECT COUNT(*) FROM competition_judges cj INNER JOIN organization_members jm ON jm.organization_id=cj.organization_id AND jm.user_id=cj.user_id AND jm.role='judge' WHERE cj.organization_id=? AND cj.competition_id=?) AS judges,
           (SELECT COUNT(*) FROM competition_entries ce CROSS JOIN competition_judges cj
+            INNER JOIN organization_members jm ON jm.organization_id=cj.organization_id AND jm.user_id=cj.user_id AND jm.role='judge'
             LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id
               AND sc.competition_id=ce.competition_id AND sc.entry_id=ce.id AND sc.judge_user_id=cj.user_id
             WHERE ce.organization_id=? AND ce.competition_id=? AND cj.organization_id=? AND cj.competition_id=?
