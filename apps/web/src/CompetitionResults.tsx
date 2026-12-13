@@ -33,7 +33,7 @@ const dateTime=(value:string|null)=>value?new Date(value).toLocaleString('en-PH'
 const score=(value:number|null)=>value===null?'—':Number(value).toFixed(2);
 const statusLabel=(value:string)=>value==='not_started'?'Not started':value==='submitted'?'Submitted':value==='locked'?'Locked':'Draft';
 
-export default function CompetitionResults({organizationId,competitionId,competitionStatus}:{organizationId:string;competitionId:string;competitionStatus:string}){
+export default function CompetitionResults({organizationId,competitionId}:{organizationId:string;competitionId:string}){
   const [data,setData]=useState<Results|null>(null);
   const [history,setHistory]=useState<HistoryItem[]>([]);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -73,7 +73,7 @@ export default function CompetitionResults({organizationId,competitionId,competi
     await run(async()=>{await request(base+'/scorecards/'+id+'/lock',{method:'POST',body:'{}'});},'Scorecard locked.');
   }
   async function setPublished(published:boolean){
-    const message=published?'Publish the official results now? Participants will be able to see the published outcome only where a public results page is enabled.':'Unpublish these results? The published status will be removed.';
+    const message=published?'Publish these verified rankings as official results? Public participant display is not part of this release.':'Unpublish these results? The published status will be removed.';
     if(!window.confirm(message))return;
     await run(async()=>{await request(base+'/results/publication',{method:'POST',body:JSON.stringify({published})});},published?'Official results published.':'Results unpublished.');
   }
