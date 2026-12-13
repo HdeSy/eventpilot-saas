@@ -127,7 +127,8 @@ required_tables = {
     "organizations", "organization_members", "organization_invitations",
     "events", "event_registrations", "subscription_plans",
     "organization_subscriptions", "subscription_invoices", "usage_counters",
-    "request_rate_limits", "competitions", "competition_categories",\n    "competition_criteria", "competition_judges", "competition_entries",
+    "request_rate_limits", "competitions", "competition_categories",
+    "competition_criteria", "competition_judges", "competition_entries",
 }
 actual_tables = {row[0] for row in db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'"
