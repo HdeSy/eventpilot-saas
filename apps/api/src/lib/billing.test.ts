@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { periodEnd, periodKey, publicPlan, type PlanRow } from './billing';
+import { periodEnd, periodKey, publicPlan, subscriptionAllowsAccess, type PlanRow } from './billing';
 
 describe('billing helpers', () => {
   it('uses calendar months for monthly periods', () => {
@@ -103,4 +103,27 @@ describe('billing helpers', () => {
     });
   });
 
+});
+
+describe('subscription access policy', () => {
+  it('allows an unexpired trial', () => {
+    expect(subscriptionAllowsAccess({ status: 'trialing', trial_ends_at: '2099-01-01T00:00:00.000Z' })).toBe(true);
+  });
+
+  it('locks an expired or malformed trial', () => {
+    expect(subscriptionAllowsAccess({ status: 'trialing', trial_ends_at: '2000-01-01T00:00:00.000Z' })).toBe(false);
+    expect(subscriptionAllowsAccess({ status: 'trialing', trial_ends_at: null })).toBe(false);
+  });
+
+  it('allows an unexpired paid period and locks it immediately at expiry', () => {
+    expect(subscriptionAllowsAccess({ status: 'active', current_period_end: '2099-01-01T00:00:00.000Z' })).toBe(true);
+    expect(subscriptionAllowsAccess({ status: 'active', current_period_end: '2000-01-01T00:00:00.000Z' })).toBe(false);
+  });
+
+  it('never grants organization-data access to terminal or past-due states', () => {
+    for (const status of ['past_due', 'canceled', 'expired', 'suspended', 'missing']) {
+      expect(subscriptionAllowsAccess({ status, current_period_end: '2099-01-01T00:00:00.000Z' })).toBe(false);
+    }
+    expect(subscriptionAllowsAccess(null)).toBe(false);
+  });
 });

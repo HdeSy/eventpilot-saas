@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
-import { effectiveSubscription } from '../lib/billing';
+import { effectiveSubscription, subscriptionAllowsAccess } from '../lib/billing';
 
 const eventTypes = ['seminar', 'conference', 'academic', 'sports', 'competition', 'training', 'government', 'cultural', 'organizational', 'other'] as const;
 const eventFields = z.object({
@@ -60,6 +60,10 @@ function canManage(role: string) {
 async function membership(c: EventContext, organizationId: string) {
   return db(c).prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
     .bind(organizationId, c.get('user').id).first<{ role: string }>();
+}
+async function publicEventSubscriptionIsActive(c: EventContext, organizationId: string) {
+  const subscription = await effectiveSubscription(db(c), organizationId);
+  return subscriptionAllowsAccess(subscription);
 }
 function toEvent(row: Record<string, unknown>) {
   return {
@@ -241,7 +245,7 @@ publicEventRoutes.get('/:slug', async (c) => {
     WHERE slug = ? AND status = 'published' AND (registration_opens_at IS NULL OR registration_opens_at <= ?)
     AND (registration_closes_at IS NULL OR registration_closes_at > ?)`)
     .bind(c.req.param('slug'), now, now).first<Record<string, unknown>>();
-  if (!row) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'This event is not available for registration.' } }, 404);
+  if (!row || !await publicEventSubscriptionIsActive(c, String(row.organization_id))) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'This event is not available for registration.' } }, 404);
   const count = await db(c).prepare("SELECT COUNT(*) AS total FROM event_registrations WHERE event_id = ? AND status IN ('pending','confirmed')")
     .bind(row.id).first<{ total: number }>();
   const remaining = row.capacity === null ? null : Math.max(0, Number(row.capacity) - Number(count?.total ?? 0));
@@ -254,7 +258,7 @@ publicEventRoutes.post('/:slug/register', async (c) => {
     WHERE slug = ? AND status = 'published' AND (registration_opens_at IS NULL OR registration_opens_at <= ?)
     AND (registration_closes_at IS NULL OR registration_closes_at > ?)`)
     .bind(c.req.param('slug'), now, now).first<Record<string, unknown>>();
-  if (!row) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'Registration is not open.' } }, 404);
+  if (!row || !await publicEventSubscriptionIsActive(c, String(row.organization_id))) return c.json({ error: { code: 'EVENT_UNAVAILABLE', message: 'Registration is not open.' } }, 404);
   const parsed = registrationSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
   const email = parsed.data.email.toLowerCase();
@@ -325,11 +329,12 @@ publicEventRoutes.get('/:slug/registration/:reference', async (c) => {
   if (!reference.success) return c.json({ error: { code: 'REGISTRATION_NOT_FOUND', message: 'Registration not found.' } }, 404);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reference.data));
   const referenceHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-  const result = await db(c).prepare(`SELECT r.full_name, r.email, r.affiliation, r.category, r.team_name, r.status, r.registered_at, e.title AS event_title
+  const result = await db(c).prepare(`SELECT r.full_name, r.email, r.affiliation, r.category, r.team_name, r.status, r.registered_at,
+      e.title AS event_title, e.organization_id
     FROM event_registrations r INNER JOIN events e ON e.id = r.event_id
     WHERE e.slug = ? AND e.status = 'published' AND r.reference_hash = ?`)
     .bind(c.req.param('slug'), referenceHash).first<Record<string, unknown>>();
-  if (!result) return c.json({ error: { code: 'REGISTRATION_NOT_FOUND', message: 'Registration not found.' } }, 404);
+  if (!result || !await publicEventSubscriptionIsActive(c, String(result.organization_id))) return c.json({ error: { code: 'REGISTRATION_NOT_FOUND', message: 'Registration not found.' } }, 404);
   return c.json({ registration: {
     fullName: result.full_name, email: result.email, affiliation: result.affiliation,
     category: result.category, teamName: result.team_name, status: result.status,
