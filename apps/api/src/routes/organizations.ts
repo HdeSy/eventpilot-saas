@@ -157,3 +157,77 @@ organizationRoutes.post('/invitations/accept', async (c) => {
   ]);
   return c.json({ accepted: true, organizationId: invitation.organization_id, role: invitation.role });
 });
+
+
+organizationRoutes.get('/:organizationId/members', async (c) => {
+  const db = getDb(c);
+  const organizationId = c.req.param('organizationId');
+  const user = c.get('user');
+  const actor = await db.prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, user.id).first<{ role: string }>();
+  if (!actor || !['owner', 'admin'].includes(actor.role)) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may manage members.' } }, 403);
+  }
+  const result = await db.prepare(`SELECT m.id, m.user_id AS userId, u.name, u.email, m.role, m.created_at AS joinedAt
+    FROM organization_members m INNER JOIN user u ON u.id=m.user_id
+    WHERE m.organization_id=? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.name`)
+    .bind(organizationId).all();
+  return c.json({ members: result.results });
+});
+
+organizationRoutes.get('/:organizationId/invitations', async (c) => {
+  const db = getDb(c);
+  const organizationId = c.req.param('organizationId');
+  const user = c.get('user');
+  const actor = await db.prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, user.id).first<{ role: string }>();
+  if (!actor || !['owner', 'admin'].includes(actor.role)) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may manage invitations.' } }, 403);
+  }
+  const result = await db.prepare(`SELECT i.id, i.email, i.role, i.expires_at AS expiresAt, i.created_at AS createdAt,
+      u.name AS invitedBy
+    FROM organization_invitations i INNER JOIN user u ON u.id=i.invited_by
+    WHERE i.organization_id=? AND i.accepted_at IS NULL AND i.expires_at > ?
+    ORDER BY i.created_at DESC`)
+    .bind(organizationId, new Date().toISOString()).all();
+  return c.json({ invitations: result.results });
+});
+
+organizationRoutes.delete('/:organizationId/members/:memberId', async (c) => {
+  const db = getDb(c);
+  const organizationId = c.req.param('organizationId');
+  const memberId = c.req.param('memberId');
+  const user = c.get('user');
+  const actor = await db.prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, user.id).first<{ role: string }>();
+  if (!actor || !['owner', 'admin'].includes(actor.role)) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may remove members.' } }, 403);
+  }
+  const target = await db.prepare('SELECT id, user_id AS userId, role FROM organization_members WHERE organization_id=? AND id=?')
+    .bind(organizationId, memberId).first<{ id: string; userId: string; role: string }>();
+  if (!target) return c.json({ error: { code: 'NOT_FOUND', message: 'Organization member not found.' } }, 404);
+  if (target.role === 'owner' || target.userId === user.id) {
+    return c.json({ error: { code: 'OWNER_PROTECTED', message: 'The organization owner and your own membership cannot be removed here.' } }, 403);
+  }
+  if (actor.role === 'admin' && target.role === 'admin') {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Admins cannot remove another administrator.' } }, 403);
+  }
+  await db.prepare('DELETE FROM organization_members WHERE organization_id=? AND id=?').bind(organizationId, memberId).run();
+  return c.json({ removed: true });
+});
+
+organizationRoutes.delete('/:organizationId/invitations/:invitationId', async (c) => {
+  const db = getDb(c);
+  const organizationId = c.req.param('organizationId');
+  const invitationId = c.req.param('invitationId');
+  const user = c.get('user');
+  const actor = await db.prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, user.id).first<{ role: string }>();
+  if (!actor || !['owner', 'admin'].includes(actor.role)) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may cancel invitations.' } }, 403);
+  }
+  const result = await db.prepare('DELETE FROM organization_invitations WHERE organization_id=? AND id=? AND accepted_at IS NULL')
+    .bind(organizationId, invitationId).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'NOT_FOUND', message: 'Pending invitation not found.' } }, 404);
+  return c.json({ cancelled: true });
+});
