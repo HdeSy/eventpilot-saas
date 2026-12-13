@@ -109,4 +109,20 @@ describe('public event registration API', () => {
     expect(response.status).toBe(404);
   });
 
+  it('blocks public registration-reference lookup when the organization subscription is expired', async () => {
+    const reference = '1234567890123456';
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reference));
+    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    expect(hash).toHaveLength(64);
+    const response = await createApp().request(
+      `/api/v1/public/events/public-test-event/registration/${reference}`,
+      {},
+      {
+        APP_ENV: 'test',
+        DB: createDatabase('expired', '2000-01-01T00:00:00.000Z') as unknown as D1Database,
+      },
+    );
+    expect(response.status).toBe(404);
+  });
+
 });
