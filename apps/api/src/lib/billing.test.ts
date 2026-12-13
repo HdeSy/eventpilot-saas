@@ -61,4 +61,46 @@ describe('billing helpers', () => {
       },
     });
   });
+  it('exposes the distinct Free Trial plan with its own limits', () => {
+    const trial: PlanRow = {
+      id: 'plan_trial',
+      code: 'trial',
+      name: 'Free Trial',
+      monthly_price_php: 0,
+      annual_price_php: 0,
+      max_members: 2,
+      registrations_per_month: 100,
+      storage_mb: 100,
+      api_calls_per_day: 0,
+      features_json: '["event_management","public_registration","basic_reports"]',
+      max_active_events: 1,
+      max_participants_per_event: 30,
+      max_competition_categories: 1,
+      max_judges_per_event: 2,
+      max_certificates: 10,
+      max_saved_templates: 1,
+      live_results_enabled: 0,
+      csv_export_enabled: 0,
+      reports_level: 'basic',
+    };
+    expect(publicPlan(trial)).toMatchObject({
+      code: 'trial',
+      name: 'Free Trial',
+      monthlyPricePhp: 0,
+      annualPricePhp: 0,
+      maxMembers: 2,
+      entitlements: {
+        maxActiveEvents: 1,
+        maxParticipantsPerEvent: 30,
+        maxCompetitionCategories: 1,
+        maxJudgesPerEvent: 2,
+        maxCertificates: 10,
+        maxSavedTemplates: 1,
+        liveResults: false,
+        csvExport: false,
+        reportsLevel: 'basic',
+      },
+    });
+  });
+
 });
