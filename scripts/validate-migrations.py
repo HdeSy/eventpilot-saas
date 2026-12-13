@@ -15,8 +15,8 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 9:
-    fail(f"expected 9 numbered migrations, found {len(files)}")
+if len(files) != 10:
+    fail(f"expected 10 numbered migrations, found {len(files)}")
 
 for migration in files:
     if migration.name == "0007_trial_and_plan_entitlements.sql":
@@ -122,6 +122,10 @@ for table in ("session", "account"):
     if not any(row[2] == "user" and row[3] == "userId" and row[4] == "id"
                and row[6].upper() == "CASCADE" for row in fks):
         fail(f"{table}: missing cascading userId -> user.id foreign key")
+
+entry_unique_indexes = unique_index_columns("competition_entries")
+if ("organization_id", "id") not in entry_unique_indexes:
+    fail("competition_entries: missing unique composite key (organization_id, id) required by scorecard foreign key")
 
 required_tables = {
     "organizations", "organization_members", "organization_invitations",
