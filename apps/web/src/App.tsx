@@ -103,15 +103,30 @@ function DashboardApp() {
   const loadBilling = useCallback(async (id: string) => {
     if (!id) { setUsage(null); setSubscription(null); setInvoices([]); return; }
     try {
-      const [usageResult, subscriptionResult, invoiceResult] = await Promise.all([
-        api<{ plan: string; usage: Record<string, { used: number; limit: number }> }>(`/api/v1/organizations/${id}/usage`),
+      // Subscription and invoice endpoints remain available to the owner after expiry.
+      // Usage is intentionally separate because expired organizations cannot access it.
+      const [subscriptionResult, invoiceResult] = await Promise.all([
         api<{ subscription: Subscription }>(`/api/v1/organizations/${id}/subscription`),
         api<{ invoices: Invoice[] }>(`/api/v1/organizations/${id}/invoices`),
       ]);
-      setUsage(usageResult);
       setSubscription(subscriptionResult.subscription);
       setInvoices(invoiceResult.invoices);
       setBillingCycle(subscriptionResult.subscription.billing_cycle === 'annual' ? 'annual' : 'monthly');
+
+      if (!['active', 'trialing'].includes(subscriptionResult.subscription.status)) {
+        setUsage(null);
+        setActiveSection('subscription');
+        return;
+      }
+
+      try {
+        const usageResult = await api<{ plan: string; usage: Record<string, { used: number; limit: number }> }>(
+          `/api/v1/organizations/${id}/usage`,
+        );
+        setUsage(usageResult);
+      } catch {
+        setUsage(null);
+      }
     } catch (err) {
       setUsage(null); setSubscription(null); setInvoices([]);
       setError((err as Error).message);
