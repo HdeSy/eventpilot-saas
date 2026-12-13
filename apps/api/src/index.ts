@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { createAuth } from './lib/auth';
 import { requireSession } from './middleware/session';
+import { requireActiveSubscription } from './middleware/subscription';
 import { organizationRoutes } from './routes/organizations';
 import { eventRoutes, publicEventRoutes } from './routes/events';
 import { billingRoutes, planRoutes } from './routes/billing';
@@ -83,6 +84,7 @@ app.get('/api/v1', (c) => c.json({ name: 'EventPilot API', version: 'v1', status
 
 app.use('/api/v1/organizations', requireSession);
 app.use('/api/v1/organizations/*', requireSession);
+app.use('/api/v1/organizations/:organizationId/*', requireActiveSubscription);
 app.route('/api/v1/organizations', organizationRoutes);
 app.route('/api/v1/organizations', billingRoutes);
 app.route('/api/v1/plans', planRoutes);
