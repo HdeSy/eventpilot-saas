@@ -20,7 +20,7 @@ function canBill(role: string) {
 }
 
 planRoutes.get('/', async (c) => {
-  const plans = await db(c).prepare('SELECT * FROM subscription_plans WHERE is_active=1 ORDER BY monthly_price_php')
+  const plans = await db(c).prepare("SELECT * FROM subscription_plans WHERE is_active=1 AND code IN ('trial','standard','premium') ORDER BY monthly_price_php")
     .all<PlanRow>();
   return c.json({ currency: 'PHP', plans: plans.results.map(publicPlan) });
 });

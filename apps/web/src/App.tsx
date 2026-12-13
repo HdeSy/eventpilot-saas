@@ -46,6 +46,8 @@ function DashboardApp() {
   const [participantFilter, setParticipantFilter] = useState('all');
   const [participantSearch, setParticipantSearch] = useState('');
   const [plans, setPlans] = useState<Plan[]>([]);
+  // The internal free fallback is not a customer-selectable subscription plan.
+  const availablePlans = plans.filter((plan) => plan.code !== 'free');
   const [usage, setUsage] = useState<{ plan: string; usage: Record<string, { used: number; limit: number }> } | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -405,7 +407,7 @@ function DashboardApp() {
                 <div className="panel-heading"><div><span className="section-kicker">AVAILABLE PLANS</span><h2>Plans built for your team</h2><p className="muted">Choose monthly or annual simulated billing.</p></div>
                   <select aria-label="Billing cycle" value={billingCycle} onChange={(e) => setBillingCycle(e.target.value as 'monthly' | 'annual')}><option value="monthly">Monthly</option><option value="annual">Annual</option></select>
                 </div>
-                <div className="plan-cards">{plans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}>
+                <div className="plan-cards">{availablePlans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}>
                   <span className="plan-label">{plan.name}</span><strong>{money(billingCycle === 'annual' ? plan.annualPricePhp : plan.monthlyPricePhp)}<small> / {billingCycle === 'annual' ? 'year' : 'month'}</small></strong>
                   <p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>
                   {plan.code === usage?.plan ? <span className="current-plan-tag">CURRENT PLAN</span> : plan.code === 'free' ? <span className="plan-footnote">Free fallback plan</span> : plan.code === 'trial' ? <span className="plan-footnote">14-day trial for new organizations</span> : <button className="button button-primary button-wide" disabled={busy || !['owner','admin'].includes(selectedOrganization?.role ?? '')} onClick={() => startCheckout(plan)}>{busy ? 'Please wait…' : `Choose ${plan.name}`}</button>}
@@ -416,7 +418,7 @@ function DashboardApp() {
                 {invoices.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Reference</th><th>Plan</th><th>Amount</th><th>Status</th><th>Issued</th></tr></thead><tbody>{invoices.map((invoice) => <tr key={invoice.id}><td><strong>{invoice.reference_code}</strong><small>{invoice.description}</small></td><td>{invoice.plan_code} · {invoice.billing_cycle}</td><td>{money(invoice.amount_php)}</td><td>{invoice.status}</td><td>{dateLabel(invoice.issued_at)}</td></tr>)}</tbody></table></div> : <p className="muted">No simulated invoices yet.</p>}
               </section>
             </>}
-            {activeSection === 'overview' && <section className="panel plans-section"><div className="panel-heading"><div><span className="section-kicker">GROW WITH EVENTPILOT</span><h2>Plans built for your team</h2><p className="muted">Choose the capacity that fits your organization's activities.</p></div></div><div className="plan-cards">{plans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}><span className="plan-label">{plan.name}</span><strong>{money(plan.monthlyPricePhp)}<small> / month</small></strong><p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>{plan.code === usage?.plan && <span className="current-plan-tag">CURRENT PLAN</span>}</article>)}</div></section>}
+            {activeSection === 'overview' && <section className="panel plans-section"><div className="panel-heading"><div><span className="section-kicker">GROW WITH EVENTPILOT</span><h2>Plans built for your team</h2><p className="muted">Choose the capacity that fits your organization's activities.</p></div></div><div className="plan-cards">{availablePlans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}><span className="plan-label">{plan.name}</span><strong>{money(plan.monthlyPricePhp)}<small> / month</small></strong><p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>{plan.code === usage?.plan && <span className="current-plan-tag">CURRENT PLAN</span>}</article>)}</div></section>}
 
           </>
         )}
