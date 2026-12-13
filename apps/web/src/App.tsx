@@ -9,7 +9,10 @@ type EventItem = {
   venue: string; startsAt: string; endsAt: string; status: string; createdAt?: string;
 };
 type Plan = { code: string; name: string; monthlyPricePhp: number; annualPricePhp: number;
-  maxMembers: number; registrationsPerMonth: number; storageMb: number; apiCallsPerDay: number };
+  maxMembers: number; registrationsPerMonth: number; storageMb: number; apiCallsPerDay: number;
+  entitlements: { maxActiveEvents: number; maxParticipantsPerEvent: number; maxCompetitionCategories: number;
+    maxJudgesPerEvent: number; maxCertificates: number; maxSavedTemplates: number;
+    liveResults: boolean; csvExport: boolean; reportsLevel: 'none' | 'basic' | 'standard' | 'advanced' } };
 type ApiError = { error?: { message?: string; code?: string } };
 type Subscription = { plan_code: string; plan_name: string; status: string; billing_cycle: string; trial_ends_at: string | null; current_period_end: string; cancel_at_period_end: number };
 type Invoice = { id: string; plan_code: string; billing_cycle: string; amount_php: number; status: string; reference_code: string; description: string; issued_at: string; paid_at: string | null };
@@ -390,7 +393,7 @@ function DashboardApp() {
                 <div className="plan-cards">{plans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}>
                   <span className="plan-label">{plan.name}</span><strong>{money(billingCycle === 'annual' ? plan.annualPricePhp : plan.monthlyPricePhp)}<small> / {billingCycle === 'annual' ? 'year' : 'month'}</small></strong>
                   <p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>
-                  {plan.code === usage?.plan ? <span className="current-plan-tag">CURRENT PLAN</span> : plan.code === 'free' ? <span className="plan-footnote">Free fallback plan</span> : <button className="button button-primary button-wide" disabled={busy || !['owner','admin'].includes(selectedOrganization?.role ?? '')} onClick={() => startCheckout(plan)}>{busy ? 'Please wait…' : `Choose ${plan.name}`}</button>}
+                  {plan.code === usage?.plan ? <span className="current-plan-tag">CURRENT PLAN</span> : plan.code === 'free' ? <span className="plan-footnote">Free fallback plan</span> : plan.code === 'trial' ? <span className="plan-footnote">14-day trial for new organizations</span> : <button className="button button-primary button-wide" disabled={busy || !['owner','admin'].includes(selectedOrganization?.role ?? '')} onClick={() => startCheckout(plan)}>{busy ? 'Please wait…' : `Choose ${plan.name}`}</button>}
                 </article>)}</div>
                 {!['owner','admin'].includes(selectedOrganization?.role ?? '') && <p className="form-hint">Only organization owners and administrators can change the subscription.</p>}
               </section>
