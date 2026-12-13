@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import PublicEventPage from './PublicEventPage';
 import Competitions from './Competitions';
 import JudgePortal from './JudgePortal';
+import Members from './Members';
 
 type User = { id: string; name: string; email: string };
 type Organization = { id: string; name: string; slug: string; role?: string };
@@ -152,6 +153,21 @@ function DashboardApp() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [loadOrganizations]);
+
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get('invite');
+    if (!user || !token) return;
+    let active = true;
+    api<{ accepted: boolean; role: string }>('/api/v1/organizations/invitations/accept', {
+      method: 'POST', body: JSON.stringify({ token }),
+    }).then(async (result) => {
+      if (!active) return;
+      window.history.replaceState({}, '', window.location.pathname);
+      await loadOrganizations();
+      setNotice(`Organization invitation accepted. Your role is ${result.role.replace('_', ' ')}.`);
+    }).catch((err: Error) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [user, loadOrganizations]);
 
   useEffect(() => {
     if (!organizationId) return;
@@ -335,6 +351,7 @@ function DashboardApp() {
           {selectedOrganization?.role === 'judge' && <button className={activeSection === 'judging' ? 'nav-link active' : 'nav-link'} onClick={() => setActiveSection('judging')}><span>✓</span> Judge scoring</button>}
           <span className="nav-caption nav-caption-spaced">ORGANIZATION</span>
           <button className={`nav-link ${activeSection === 'subscription' ? 'active' : ''}`} onClick={() => setActiveSection('subscription')}><span>◇</span> Plan & usage</button>
+          {['owner','admin'].includes(selectedOrganization?.role ?? '') && <button className={`nav-link ${activeSection === 'members' ? 'active' : ''}`} onClick={() => setActiveSection('members')}><span>♙</span> Members</button>}
           <button className={`nav-link ${activeSection === 'settings' ? 'active' : ''}`} onClick={() => setActiveSection('settings')}><span>⚙</span> Settings</button>
         </nav>
         <div className="sidebar-bottom">
@@ -391,6 +408,7 @@ function DashboardApp() {
             {activeSection === 'judging' && selectedOrganization?.role === 'judge' && <JudgePortal organizationId={organizationId} />}
             {activeSection === 'competitions' && (['owner','admin','event_manager'].includes(selectedOrganization?.role ?? '') ? <Competitions organizationId={organizationId} events={events} /> : <section className="panel"><h2>Competition management</h2><p className="muted">Only organization owners, administrators, and event managers can configure competitions.</p></section>)}
             {activeSection === 'reports' && <section className="panel" id="reports"><span className="section-kicker">ORGANIZATION REPORTS</span><h2>Registration overview</h2><p className="muted">A live summary of participant registrations in this organization.</p><div className="metric-grid"><article className="metric-card"><span>All registrations</span><strong>{participants.length}</strong></article><article className="metric-card"><span>Pending review</span><strong>{participants.filter((p) => p.status === 'pending').length}</strong></article><article className="metric-card"><span>Confirmed</span><strong>{participants.filter((p) => p.status === 'confirmed').length}</strong></article><article className="metric-card"><span>Rejected / waitlisted</span><strong>{participants.filter((p) => p.status === 'rejected' || p.status === 'waitlisted').length}</strong></article></div><button className="button button-outline" onClick={() => { const rows = [['Name','Email','Event','Category','Team','Status','Registered'],...participants.map((p) => [p.fullName,p.email,p.eventTitle,p.category,p.teamName,p.status,p.registeredAt])]; const csv = rows.map((row) => row.map((v) => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n'); const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); const link = document.createElement('a'); link.href=url; link.download='eventpilot-participants.csv'; link.click(); URL.revokeObjectURL(url); }}>Export participants CSV</button></section>}
+            {activeSection === 'members' && <Members organizationId={organizationId} currentRole={selectedOrganization?.role ?? ''} />}
             {activeSection === 'settings' && <section className="panel" id="settings"><span className="section-kicker">ORGANIZATION SETTINGS</span><h2>Settings</h2><p className="muted">Workspace details and team settings are not yet editable in this release. Your current organization is:</p><p><strong>{selectedOrganization?.name ?? 'No organization selected'}</strong></p><p className="muted">Signed in as {user.email}. Organization membership and access are enforced by the server.</p></section>}
             {activeSection === 'subscription' && <>
               <section className="panel plan-panel" id="subscription">
