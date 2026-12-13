@@ -164,7 +164,7 @@ competitionRoutes.post('/organizations/:organizationId/competitions/:competition
   if (!competition) return c.json({ error: { code: 'COMPETITION_NOT_FOUND', message: 'Competition not found.' } }, 404);
   const subscription = await effectiveSubscription(database(c), organizationId);
   const limit = Number(subscription?.max_competition_categories ?? 0);
-  const count = await database(c).prepare('SELECT COUNT(*) AS total FROM competition_categories WHERE organization_id=?').bind(organizationId).first<{total:number}>();
+  const count = await database(c).prepare('SELECT COUNT(*) AS total FROM competition_categories WHERE organization_id=? AND competition_id=?').bind(organizationId,competitionId).first<{total:number}>();
   if (limit !== -1 && Number(count?.total ?? 0) >= limit) return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'Your subscription has reached its competition category limit. Upgrade to add more categories.' } }, 403);
   const id = crypto.randomUUID();
   try {
@@ -260,5 +260,105 @@ competitionRoutes.delete('/organizations/:organizationId/competitions/:competiti
   const result = await database(c).prepare('DELETE FROM competition_entries WHERE organization_id=? AND competition_id=? AND id=?')
     .bind(organizationId,c.req.param('competitionId'),c.req.param('entryId')).run();
   if (!result.meta.changes) return c.json({ error: { code: 'ENTRY_NOT_FOUND', message: 'Competition entry not found.' } }, 404);
+  return c.json({ deleted: true });
+});
+
+
+// Update a competition's editable details without changing its event association.
+competitionRoutes.put('/organizations/:organizationId/competitions/:competitionId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await getMember(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot update competitions.' } }, 403);
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(160),
+    description: z.string().trim().max(5000).default(''),
+    competitionType: z.enum(['individual', 'team', 'both']),
+  }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return invalid(c, parsed);
+  try {
+    const result = await database(c).prepare('UPDATE competitions SET name=?, description=?, competition_type=?, updated_at=? WHERE organization_id=? AND id=?')
+      .bind(parsed.data.name, parsed.data.description, parsed.data.competitionType, new Date().toISOString(), organizationId, c.req.param('competitionId')).run();
+    if (!result.meta.changes) return c.json({ error: { code: 'COMPETITION_NOT_FOUND', message: 'Competition not found.' } }, 404);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'COMPETITION_NAME_TAKEN', message: 'A competition with this name already exists for the selected event.' } }, 409);
+    throw error;
+  }
+  return c.json({ updated: true });
+});
+
+competitionRoutes.put('/organizations/:organizationId/competitions/:competitionId/categories/:categoryId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await getMember(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage categories.' } }, 403);
+  const parsed = categorySchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return invalid(c, parsed);
+  try {
+    const result = await database(c).prepare('UPDATE competition_categories SET name=?, description=? WHERE organization_id=? AND competition_id=? AND id=?')
+      .bind(parsed.data.name, parsed.data.description, organizationId, c.req.param('competitionId'), c.req.param('categoryId')).run();
+    if (!result.meta.changes) return c.json({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Category not found.' } }, 404);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'CATEGORY_NAME_TAKEN', message: 'This category already exists in the competition.' } }, 409);
+    throw error;
+  }
+  return c.json({ updated: true });
+});
+
+competitionRoutes.delete('/organizations/:organizationId/competitions/:competitionId/categories/:categoryId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await getMember(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage categories.' } }, 403);
+  const result = await database(c).prepare('DELETE FROM competition_categories WHERE organization_id=? AND competition_id=? AND id=?')
+    .bind(organizationId, c.req.param('competitionId'), c.req.param('categoryId')).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Category not found.' } }, 404);
+  return c.json({ deleted: true });
+});
+
+competitionRoutes.put('/organizations/:organizationId/competitions/:competitionId/criteria/:criterionId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await getMember(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage judging criteria.' } }, 403);
+  const parsed = criteriaSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return invalid(c, parsed);
+  const competitionId = c.req.param('competitionId');
+  const criterionId = c.req.param('criterionId');
+  const current = await database(c).prepare('SELECT id FROM competition_criteria WHERE organization_id=? AND competition_id=? AND id=?')
+    .bind(organizationId, competitionId, criterionId).first();
+  if (!current) return c.json({ error: { code: 'CRITERION_NOT_FOUND', message: 'Judging criterion not found.' } }, 404);
+  const total = await database(c).prepare('SELECT COALESCE(SUM(weight_percent),0) AS weight FROM competition_criteria WHERE organization_id=? AND competition_id=? AND id<>?')
+    .bind(organizationId, competitionId, criterionId).first<{weight:number}>();
+  if (Number(total?.weight ?? 0) + parsed.data.weightPercent > 100.0001) return c.json({ error: { code: 'INVALID_CRITERIA_WEIGHT', message: 'The total criteria weight cannot exceed 100%.' } }, 400);
+  try {
+    await database(c).prepare('UPDATE competition_criteria SET name=?, description=?, max_score=?, weight_percent=?, updated_at=? WHERE organization_id=? AND competition_id=? AND id=?')
+      .bind(parsed.data.name, parsed.data.description, parsed.data.maxScore, parsed.data.weightPercent, new Date().toISOString(), organizationId, competitionId, criterionId).run();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('UNIQUE')) return c.json({ error: { code: 'CRITERIA_NAME_TAKEN', message: 'This judging criterion already exists.' } }, 409);
+    throw error;
+  }
+  return c.json({ updated: true });
+});
+
+competitionRoutes.delete('/organizations/:organizationId/competitions/:competitionId/criteria/:criterionId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await getMember(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage judging criteria.' } }, 403);
+  const result = await database(c).prepare('DELETE FROM competition_criteria WHERE organization_id=? AND competition_id=? AND id=?')
+    .bind(organizationId, c.req.param('competitionId'), c.req.param('criterionId')).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'CRITERION_NOT_FOUND', message: 'Judging criterion not found.' } }, 404);
+  return c.json({ deleted: true });
+});
+
+competitionRoutes.delete('/organizations/:organizationId/competitions/:competitionId/judges/:judgeId', async (c) => {
+  const organizationId = c.req.param('organizationId');
+  const member = await getMember(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManage(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'You cannot manage judge assignments.' } }, 403);
+  const result = await database(c).prepare('DELETE FROM competition_judges WHERE organization_id=? AND competition_id=? AND id=?')
+    .bind(organizationId, c.req.param('competitionId'), c.req.param('judgeId')).run();
+  if (!result.meta.changes) return c.json({ error: { code: 'JUDGE_ASSIGNMENT_NOT_FOUND', message: 'Judge assignment not found.' } }, 404);
   return c.json({ deleted: true });
 });
