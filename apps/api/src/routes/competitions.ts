@@ -36,7 +36,7 @@ async function getMember(c: { env: Bindings; get: (key: 'user') => { id: string 
 function canManage(role: string) {
   return ['owner', 'admin', 'event_manager'].includes(role);
 }
-function invalid(c: any, parsed: z.SafeParseReturnType<any, any>) {
+function invalid(c: any, parsed: any) {
   return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
 }
 
