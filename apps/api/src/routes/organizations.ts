@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
-import { effectiveSubscription } from '../lib/billing';
+import { effectiveSubscription, subscriptionAllowsAccess } from '../lib/billing';
 
 const createOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -129,6 +129,11 @@ organizationRoutes.post('/invitations/accept', async (c) => {
   }
   if (invitation.email.toLowerCase() !== user.email.toLowerCase()) {
     return c.json({ error: { code: 'INVITATION_EMAIL_MISMATCH', message: 'Sign in using the email address that received the invitation.' } }, 403);
+  }
+
+  const subscription = await effectiveSubscription(db, invitation.organization_id);
+  if (!subscriptionAllowsAccess(subscription)) {
+    return c.json({ error: { code: 'SUBSCRIPTION_REQUIRED', message: 'This organization is not accepting new members while its subscription is inactive.' } }, 403);
   }
 
   const existingMember = await db.prepare('SELECT id FROM organization_members WHERE organization_id=? AND user_id=?')
