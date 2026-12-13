@@ -94,6 +94,19 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
   return row;
 }
 
+export function subscriptionAllowsAccess(subscription: Record<string, unknown> | null, now = new Date()) {
+  if (!subscription) return false;
+  if (subscription.status === 'trialing') {
+    const end = subscription.trial_ends_at ? new Date(String(subscription.trial_ends_at)) : null;
+    return Boolean(end && Number.isFinite(end.getTime()) && end.getTime() > now.getTime());
+  }
+  if (subscription.status === 'active') {
+    const end = new Date(String(subscription.current_period_end));
+    return Number.isFinite(end.getTime()) && end.getTime() > now.getTime();
+  }
+  return false;
+}
+
 export function publicPlan(row: PlanRow) {
   return {
     code: row.code,
