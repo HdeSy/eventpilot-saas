@@ -66,8 +66,7 @@ export default function JudgePortal({organizationId}:{organizationId:string}){
     {detail.criteria.map(c=><tr key={c.id}><td><strong>{c.name}</strong><small>{c.description}</small></td><td><input aria-label={c.name+' score'} type="number" min="0" max={c.max_score} step="0.01" disabled={Boolean(card&&card.status!=='draft')} value={scores[c.id]?.score??''} onChange={e=>setScores(v=>({...v,[c.id]:{...v[c.id],score:e.target.value}}))}/><small>Max: {c.max_score}</small></td><td>{c.weight_percent}%</td><td><input aria-label={c.name+' comment'} maxLength={2000} disabled={Boolean(card&&card.status!=='draft')} value={scores[c.id]?.comment??''} onChange={e=>setScores(v=>({...v,[c.id]:{...v[c.id],comment:e.target.value}}))}/></td></tr>)}
    </tbody></table></div>
    {card&&<p className="muted">Status: <strong>{card.status}</strong>{card.total_weighted_score!==null?' · Weighted score: '+Number(card.total_weighted_score).toFixed(2)+'/100':''}</p>}
-   <div className="subscription-actions"><button className="button button-outline" disabled={busy||!entryId||detail.competition.status!=='open'||Boolean(card&&card.status!=='draft')} onClick={()=>save(false)}>Save draft</button><button className="button button-primary" disabled={busy||!entryId||detail.competition.status!=='open'||Boolean(card&&card.status!=='draft')}>{busy?'Please wait…':'Submit scorecard'}</button></div>
-   <button className="button button-primary" hidden disabled={busy} onClick={()=>save(true)}>Submit scorecard</button>
+   <div className="subscription-actions"><button className="button button-outline" disabled={busy||!entryId||detail.competition.status!=='open'||Boolean(card&&card.status!=='draft')} onClick={()=>save(false)}>Save draft</button><button className="button button-primary" disabled={busy||!entryId||detail.competition.status!=='open'||Boolean(card&&card.status!=='draft')} onClick={()=>save(true)}>{busy?'Please wait…':'Submit scorecard'}</button></div>
   </>}
  </section>;
 }
