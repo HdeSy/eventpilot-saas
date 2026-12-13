@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Bindings, Variables } from '../index';
-import { effectiveSubscription } from '../lib/billing';
+import { effectiveSubscription, subscriptionAllowsAccess } from '../lib/billing';
 
 const billingOnlyPath = /^\/api\/v1\/organizations\/[^/]+\/(subscription|invoices|checkout|cancel|reactivate)$/;
 
@@ -21,13 +21,7 @@ export const requireActiveSubscription: MiddlewareHandler<{ Bindings: Bindings; 
   if (!member) return next();
 
   const subscription = await effectiveSubscription(database, organizationId);
-  const now = Date.now();
-  const hasValidTrial = subscription?.status === 'trialing'
-    && Boolean(subscription.trial_ends_at)
-    && new Date(String(subscription.trial_ends_at)).getTime() > now;
-  const hasValidPaidPeriod = subscription?.status === 'active'
-    && new Date(String(subscription.current_period_end)).getTime() > now;
-  if (hasValidTrial || hasValidPaidPeriod) return next();
+  if (subscriptionAllowsAccess(subscription)) return next();
 
   const path = new URL(c.req.url).pathname;
   const ownerBillingAccess = member.role === 'owner' && billingOnlyPath.test(path);
