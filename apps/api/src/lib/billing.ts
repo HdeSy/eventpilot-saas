@@ -2,7 +2,7 @@ export type BillingCycle = 'monthly' | 'annual';
 
 export type PlanRow = {
   id: string;
-  code: 'free' | 'standard' | 'premium';
+  code: 'free' | 'trial' | 'standard' | 'premium';
   name: string;
   monthly_price_php: number;
   annual_price_php: number;
@@ -11,6 +11,15 @@ export type PlanRow = {
   storage_mb: number;
   api_calls_per_day: number;
   features_json: string;
+  max_active_events: number;
+  max_participants_per_event: number;
+  max_competition_categories: number;
+  max_judges_per_event: number;
+  max_certificates: number;
+  max_saved_templates: number;
+  live_results_enabled: number;
+  csv_export_enabled: number;
+  reports_level: 'none' | 'basic' | 'standard' | 'advanced';
 };
 
 export type SubscriptionRow = {
@@ -47,7 +56,10 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
     `SELECT s.id, s.organization_id, s.plan_id, s.status, s.billing_cycle, s.trial_started_at,
       s.trial_ends_at, s.current_period_start, s.current_period_end, s.grace_ends_at,
       s.cancel_at_period_end, p.code AS plan_code, p.name AS plan_name,
-      p.max_members, p.registrations_per_month, p.storage_mb, p.api_calls_per_day, p.features_json
+      p.max_members, p.registrations_per_month, p.storage_mb, p.api_calls_per_day, p.features_json,
+      p.max_active_events, p.max_participants_per_event, p.max_competition_categories,
+      p.max_judges_per_event, p.max_certificates, p.max_saved_templates,
+      p.live_results_enabled, p.csv_export_enabled, p.reports_level
      FROM organization_subscriptions s
      JOIN subscription_plans p ON p.id = s.plan_id
      WHERE s.organization_id = ?`,
@@ -106,5 +118,16 @@ export function publicPlan(row: PlanRow) {
     storageMb: row.storage_mb,
     apiCallsPerDay: row.api_calls_per_day,
     features: JSON.parse(row.features_json) as string[],
+    entitlements: {
+      maxActiveEvents: row.max_active_events,
+      maxParticipantsPerEvent: row.max_participants_per_event,
+      maxCompetitionCategories: row.max_competition_categories,
+      maxJudgesPerEvent: row.max_judges_per_event,
+      maxCertificates: row.max_certificates,
+      maxSavedTemplates: row.max_saved_templates,
+      liveResults: row.live_results_enabled === 1,
+      csvExport: row.csv_export_enabled === 1,
+      reportsLevel: row.reports_level,
+    },
   };
 }

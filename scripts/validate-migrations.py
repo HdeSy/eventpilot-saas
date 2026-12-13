@@ -15,10 +15,36 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 6:
-    fail(f"expected 6 numbered migrations, found {len(files)}")
+if len(files) != 7:
+    fail(f"expected 7 numbered migrations, found {len(files)}")
 
 for migration in files:
+    if migration.name == "0007_trial_and_plan_entitlements.sql":
+        # Seed legacy records immediately before the rebuild migration so we can
+        # prove that IDs, paid plans, and historical invoice amounts survive it.
+        db.executescript("""
+            INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+            VALUES ('migration-user', 'Migration Test', 'migration@example.com', 1, 0, 0);
+            INSERT INTO organizations (id, name, slug, created_by, created_at, updated_at)
+            VALUES
+              ('org-paid', 'Paid Organization', 'paid-org', 'migration-user', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+              ('org-trial', 'Trial Organization', 'trial-org', 'migration-user', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+            INSERT INTO organization_subscriptions
+              (id, organization_id, plan_id, status, billing_cycle, trial_started_at, trial_ends_at,
+               current_period_start, current_period_end, created_at, updated_at)
+            VALUES
+              ('sub-paid', 'org-paid', 'plan_standard', 'active', 'monthly', NULL, NULL,
+               '2026-12-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'),
+              ('sub-trial', 'org-trial', 'plan_standard', 'trialing', 'monthly', '2026-12-01T00:00:00.000Z', '2026-12-15T00:00:00.000Z',
+               '2026-12-01T00:00:00.000Z', '2026-12-15T00:00:00.000Z', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+            INSERT INTO subscription_invoices
+              (id, organization_id, subscription_id, plan_code, billing_cycle, amount_php, status,
+               reference_code, description, issued_at, paid_at)
+            VALUES ('invoice-history', 'org-paid', 'sub-paid', 'standard', 'monthly', 499,
+               'simulated_paid', 'SIM-HIST-001', 'Historical Standard invoice',
+               '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+        """)
+
     try:
         db.executescript(migration.read_text(encoding="utf-8"))
     except sqlite3.Error as exc:
@@ -119,8 +145,55 @@ for required_status in ("pending", "confirmed", "rejected", "waitlisted"):
         fail(f"event_registrations status constraint missing {required_status!r}")
 
 plans = db.execute("SELECT code FROM subscription_plans ORDER BY code").fetchall()
-if [row[0] for row in plans] != ["free", "premium", "standard"]:
+if [row[0] for row in plans] != ["free", "premium", "standard", "trial"]:
     fail(f"unexpected plan seed rows: {plans!r}")
+
+expected_prices = {
+    "trial": (0, 0),
+    "standard": (100, 999),
+    "premium": (300, 2999),
+}
+for code, expected in expected_prices.items():
+    actual = db.execute(
+        "SELECT monthly_price_php, annual_price_php FROM subscription_plans WHERE code=?",
+        (code,),
+    ).fetchone()
+    if actual != expected:
+        fail(f"{code}: expected monthly/annual prices {expected}, found {actual}")
+
+expected_entitlements = {
+    "trial": (2, 1, 30, 1, 2, 10, 1, 0, 0, "basic"),
+    "standard": (10, 5, 500, 5, 10, -1, 5, 1, 1, "standard"),
+    "premium": (-1, -1, -1, -1, -1, -1, -1, 1, 1, "advanced"),
+}
+for code, expected in expected_entitlements.items():
+    actual = db.execute(
+        """SELECT max_members, max_active_events, max_participants_per_event,
+                  max_competition_categories, max_judges_per_event, max_certificates,
+                  max_saved_templates, live_results_enabled, csv_export_enabled, reports_level
+           FROM subscription_plans WHERE code=?""",
+        (code,),
+    ).fetchone()
+    if actual != expected:
+        fail(f"{code}: expected entitlements {expected}, found {actual}")
+
+preserved_paid = db.execute(
+    "SELECT id, plan_id, status FROM organization_subscriptions WHERE organization_id='org-paid'"
+).fetchone()
+if preserved_paid != ("sub-paid", "plan_standard", "active"):
+    fail(f"paid subscription changed during migration: {preserved_paid!r}")
+
+migrated_trial = db.execute(
+    "SELECT id, plan_id, status, trial_started_at, trial_ends_at FROM organization_subscriptions WHERE organization_id='org-trial'"
+).fetchone()
+if migrated_trial != ("sub-trial", "plan_trial", "trialing", "2026-12-01T00:00:00.000Z", "2026-12-15T00:00:00.000Z"):
+    fail(f"legacy trial was not safely reassigned: {migrated_trial!r}")
+
+preserved_invoice = db.execute(
+    "SELECT id, subscription_id, amount_php, reference_code FROM subscription_invoices WHERE id='invoice-history'"
+).fetchone()
+if preserved_invoice != ("invoice-history", "sub-paid", 499, "SIM-HIST-001"):
+    fail(f"historical invoice changed during migration: {preserved_invoice!r}")
 
 foreign_key_errors = db.execute("PRAGMA foreign_key_check").fetchall()
 if foreign_key_errors:
@@ -129,5 +202,6 @@ if foreign_key_errors:
 print(
     f"Validated {len(files)} migrations, all {sum(map(len, expected_columns.values()))} "
     f"Better Auth D1 columns, required indexes and cascading foreign keys, "
-    f"{len(required_tables)} application tables, and 3 plans."
+    f"{len(required_tables)} application tables, 4 plans, configured prices and entitlements, "
+    f"and preserved legacy subscription/invoice records."
 )
