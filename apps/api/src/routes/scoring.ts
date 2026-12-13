@@ -173,8 +173,7 @@ scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/s
   return c.json({locked:true});
 });
 
-// Rankings are computed from the average of submitted/locked judge totals.
-// Ties remain tied; no arbitrary participant-name tie-break is presented as a sporting result.
+// Rankings use the average of submitted/locked judge totals. Equal scores share a rank.
 scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/results', async (c) => {
   const organizationId=c.req.param('organizationId'),competitionId=c.req.param('competitionId');
   const m=await member(c,organizationId);
@@ -182,17 +181,42 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
   if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can view results.'}},403);
   const competition=await getCompetition(c,organizationId,competitionId);
   if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
-  const rows=await db(c).prepare(`SELECT ce.id AS entry_id,r.full_name,r.team_name,cc.name AS category_name,
-      COUNT(sc.id) AS submitted_judges,AVG(sc.total_weighted_score) AS average_score,
-      MIN(sc.total_weighted_score) AS lowest_score,MAX(sc.total_weighted_score) AS highest_score
-    FROM competition_entries ce
-    INNER JOIN event_registrations r ON r.id=ce.registration_id
-    INNER JOIN competition_categories cc ON cc.id=ce.category_id
-    LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id AND sc.competition_id=ce.competition_id
-      AND sc.entry_id=ce.id AND sc.status IN ('submitted','locked')
-    WHERE ce.organization_id=? AND ce.competition_id=?
-    GROUP BY ce.id,r.full_name,r.team_name,cc.name ORDER BY cc.name,average_score DESC`)
-    .bind(organizationId,competitionId).all<Record<string,unknown>>();
+  const [criteria,judges,entries,progress,rows]=await Promise.all([
+    db(c).prepare('SELECT id,name,max_score,weight_percent FROM competition_criteria WHERE organization_id=? AND competition_id=? ORDER BY sort_order,name')
+      .bind(organizationId,competitionId).all<{id:string;name:string;max_score:number;weight_percent:number}>(),
+    db(c).prepare(`SELECT j.user_id,u.name,u.email FROM competition_judges j
+      INNER JOIN user u ON u.id=j.user_id WHERE j.organization_id=? AND j.competition_id=? ORDER BY u.name`)
+      .bind(organizationId,competitionId).all<Record<string,unknown>>(),
+    db(c).prepare('SELECT COUNT(*) AS total FROM competition_entries WHERE organization_id=? AND competition_id=?')
+      .bind(organizationId,competitionId).first<{total:number}>(),
+    db(c).prepare(`SELECT ce.id AS entry_id,r.full_name,r.team_name,cc.name AS category_name,
+        j.user_id AS judge_user_id,u.name AS judge_name,sc.id AS scorecard_id,
+        COALESCE(sc.status,'not_started') AS status,sc.total_weighted_score,sc.submitted_at,sc.locked_at
+      FROM competition_entries ce
+      INNER JOIN event_registrations r ON r.id=ce.registration_id
+      INNER JOIN competition_categories cc ON cc.id=ce.category_id
+      CROSS JOIN competition_judges j
+      INNER JOIN user u ON u.id=j.user_id
+      LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id
+        AND sc.competition_id=ce.competition_id AND sc.entry_id=ce.id AND sc.judge_user_id=j.user_id
+      WHERE ce.organization_id=? AND ce.competition_id=? AND j.organization_id=? AND j.competition_id=?
+      ORDER BY cc.sort_order,cc.name,r.full_name,u.name`)
+      .bind(organizationId,competitionId,organizationId,competitionId).all<Record<string,unknown>>(),
+    db(c).prepare(`SELECT ce.id AS entry_id,r.full_name,r.team_name,cc.name AS category_name,
+        COUNT(sc.id) AS submitted_judges,AVG(sc.total_weighted_score) AS average_score,
+        MIN(sc.total_weighted_score) AS lowest_score,MAX(sc.total_weighted_score) AS highest_score
+      FROM competition_entries ce
+      INNER JOIN event_registrations r ON r.id=ce.registration_id
+      INNER JOIN competition_categories cc ON cc.id=ce.category_id
+      LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id AND sc.competition_id=ce.competition_id
+        AND sc.entry_id=ce.id AND sc.status IN ('submitted','locked')
+      WHERE ce.organization_id=? AND ce.competition_id=?
+      GROUP BY ce.id,r.full_name,r.team_name,cc.name ORDER BY cc.name,average_score DESC`)
+      .bind(organizationId,competitionId).all<Record<string,unknown>>(),
+  ]);
+  const judgeCount=judges.results.length, entryCount=Number(entries?.total??0);
+  const requiredScorecards=judgeCount*entryCount;
+  const submittedScorecards=progress.results.filter(x=>x.status==='submitted'||x.status==='locked').length;
   const byCategory=new Map<string,Record<string,unknown>[]>();
   for(const row of rows.results){const key=String(row.category_name);const group=byCategory.get(key)??[];group.push(row);byCategory.set(key,group);}
   const rankings=[...byCategory.entries()].map(([category,items])=>{
@@ -207,7 +231,14 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
     });
     return {category,entries:ranked};
   });
-  return c.json({published:Boolean(competition.results_published_at),publishedAt:competition.results_published_at,rankings});
+  const criteriaWeight=criteria.results.reduce((sum,item)=>sum+Number(item.weight_percent),0);
+  return c.json({
+    published:Boolean(competition.results_published_at),publishedAt:competition.results_published_at,
+    competitionStatus:competition.status,criteria:criteria.results,judges:judges.results,
+    summary:{entryCount,judgeCount,requiredScorecards,submittedScorecards,
+      pendingScorecards:Math.max(0,requiredScorecards-submittedScorecards),criteriaWeight:Number(criteriaWeight.toFixed(4))},
+    scorecards:progress.results,rankings,
+  });
 });
 
 scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/results/publication', async (c) => {
@@ -219,10 +250,47 @@ scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/r
   if(!parsed.success) return bad(c,parsed);
   const competition=await getCompetition(c,organizationId,competitionId);
   if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+
+  if(parsed.data.published){
+    if(competition.results_published_at) return c.json({published:true,publishedAt:competition.results_published_at,alreadyPublished:true});
+    if(!['closed','completed'].includes(competition.status))
+      return c.json({error:{code:'COMPETITION_MUST_BE_CLOSED',message:'Close or complete the competition before publishing results.'}},409);
+    const [criteria,counts]=await Promise.all([
+      db(c).prepare('SELECT COUNT(*) AS total,COALESCE(SUM(weight_percent),0) AS weight FROM competition_criteria WHERE organization_id=? AND competition_id=?')
+        .bind(organizationId,competitionId).first<{total:number;weight:number}>(),
+      db(c).prepare(`SELECT
+          (SELECT COUNT(*) FROM competition_entries WHERE organization_id=? AND competition_id=?) AS entries,
+          (SELECT COUNT(*) FROM competition_judges WHERE organization_id=? AND competition_id=?) AS judges,
+          (SELECT COUNT(*) FROM competition_entries ce CROSS JOIN competition_judges cj
+            LEFT JOIN competition_scorecards sc ON sc.organization_id=ce.organization_id
+              AND sc.competition_id=ce.competition_id AND sc.entry_id=ce.id AND sc.judge_user_id=cj.user_id
+            WHERE ce.organization_id=? AND ce.competition_id=? AND cj.organization_id=? AND cj.competition_id=?
+              AND (sc.id IS NULL OR sc.status NOT IN ('submitted','locked'))) AS pending`)
+        .bind(organizationId,competitionId,organizationId,competitionId,organizationId,competitionId,organizationId,competitionId)
+        .first<{entries:number;judges:number;pending:number}>(),
+    ]);
+    if(!Number(criteria?.total??0))
+      return c.json({error:{code:'CRITERIA_REQUIRED',message:'Add at least one judging criterion before publishing.'}},409);
+    if(Math.abs(Number(criteria?.weight??0)-100)>0.0001)
+      return c.json({error:{code:'CRITERIA_WEIGHTS_INVALID',message:'Judging criteria weights must total exactly 100% before publishing.',weight:Number(criteria?.weight??0)}},409);
+    if(!Number(counts?.entries??0))
+      return c.json({error:{code:'ENTRIES_REQUIRED',message:'Add at least one participant before publishing results.'}},409);
+    if(!Number(counts?.judges??0))
+      return c.json({error:{code:'JUDGES_REQUIRED',message:'Assign at least one judge before publishing results.'}},409);
+    if(Number(counts?.pending??0)>0)
+      return c.json({error:{code:'SCORECARDS_INCOMPLETE',message:'Every assigned judge must submit a scorecard for every participant before results can be published.',pendingScorecards:Number(counts?.pending??0)}},409);
+  }
+
   const now=new Date().toISOString(), publishedAt=parsed.data.published?now:null;
-  await db(c).prepare('UPDATE competitions SET results_published_at=?,updated_at=? WHERE organization_id=? AND id=?')
-    .bind(publishedAt,now,organizationId,competitionId).run();
-  await audit(c,{organizationId,competitionId,action:parsed.data.published?'results_published':'results_unpublished'});
+  await db(c).batch([
+    db(c).prepare('UPDATE competitions SET results_published_at=?,updated_at=? WHERE organization_id=? AND id=?')
+      .bind(publishedAt,now,organizationId,competitionId),
+    db(c).prepare(`INSERT INTO competition_scoring_audit
+      (id,organization_id,competition_id,entry_id,scorecard_id,actor_user_id,action,details_json,created_at)
+      VALUES (?,?,?,NULL,NULL,?,?,?,?)`)
+      .bind(crypto.randomUUID(),organizationId,competitionId,c.get('user').id,
+        parsed.data.published?'results_published':'results_unpublished',JSON.stringify({published:parsed.data.published}),now),
+  ]);
   return c.json({published:parsed.data.published,publishedAt});
 });
 
