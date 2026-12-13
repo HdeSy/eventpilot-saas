@@ -67,45 +67,31 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
 
   if (!row) return null;
   const now = new Date();
+  const nowIso = now.toISOString();
   const trialEnd = row.trial_ends_at ? new Date(String(row.trial_ends_at)) : null;
   const periodEndAt = new Date(String(row.current_period_end));
-  const graceEnd = row.grace_ends_at ? new Date(String(row.grace_ends_at)) : null;
 
-  if (row.status === 'trialing' && trialEnd && trialEnd.getTime() <= now.getTime()) {
+  if (row.status === 'trialing' && (!trialEnd || !Number.isFinite(trialEnd.getTime()) || trialEnd.getTime() <= now.getTime())) {
     await db.prepare(
       `UPDATE organization_subscriptions
        SET plan_id = 'plan_free', status = 'expired', updated_at = ?
        WHERE organization_id = ? AND status = 'trialing'`,
-    ).bind(now.toISOString(), organizationId).run();
-    return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'expired' };
+    ).bind(nowIso, organizationId).run();
+    return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', status: 'expired' };
   }
 
-  if (row.status === 'active' && periodEndAt.getTime() <= now.getTime()) {
-    if (Number(row.cancel_at_period_end) === 1) {
-      await db.prepare(
-        `UPDATE organization_subscriptions SET plan_id='plan_free', status='canceled', canceled_at=?, updated_at=?
-         WHERE organization_id=? AND status='active'`,
-      ).bind(now.toISOString(), now.toISOString(), organizationId).run();
-      return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'canceled' };
-    }
-    const grace = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  if (row.status === 'active' && (!Number.isFinite(periodEndAt.getTime()) || periodEndAt.getTime() <= now.getTime())) {
     await db.prepare(
-      `UPDATE organization_subscriptions SET status='past_due', grace_ends_at=?, updated_at=?
-       WHERE organization_id=? AND status='active'`,
-    ).bind(grace, now.toISOString(), organizationId).run();
-    return { ...row, status: 'past_due', grace_ends_at: grace };
+      `UPDATE organization_subscriptions
+       SET plan_id = 'plan_free', status = 'expired', grace_ends_at = NULL, canceled_at = ?, updated_at = ?
+       WHERE organization_id = ? AND status = 'active'`,
+    ).bind(nowIso, nowIso, organizationId).run();
+    return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', status: 'expired', grace_ends_at: null };
   }
 
-  if (row.status === 'past_due' && graceEnd && graceEnd.getTime() <= now.getTime()) {
-    await db.prepare(
-      `UPDATE organization_subscriptions SET plan_id='plan_free', status='suspended', updated_at=?
-       WHERE organization_id=? AND status='past_due'`,
-    ).bind(now.toISOString(), organizationId).run();
-    return { ...row, plan_id: 'plan_free', plan_code: 'free', plan_name: 'Free', max_members: 3, registrations_per_month: 100, storage_mb: 100, api_calls_per_day: 0, features_json: '["event_management","public_registration","basic_reports"]', status: 'suspended' };
-  }
+  // past_due, canceled, expired, and suspended subscriptions are never granted
+  // organization-data access. Renewal is handled by the owner-only billing routes.
 
-  return row;
-}
 
 export function publicPlan(row: PlanRow) {
   return {
