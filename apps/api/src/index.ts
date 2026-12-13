@@ -86,7 +86,12 @@ app.get('/api/v1', (c) => c.json({ name: 'EventPilot API', version: 'v1', status
 
 app.use('/api/v1/organizations', requireSession);
 app.use('/api/v1/organizations/*', requireSession);
-app.use('/api/v1/organizations/:organizationId/*', requireActiveSubscription);
+app.use('/api/v1/organizations/:organizationId/*', async (c, next) => {
+  // Invitation acceptance has no organization ID in its URL; its handler validates
+  // the invitation's organization subscription after resolving the token.
+  if (c.req.path === '/api/v1/organizations/invitations/accept') return next();
+  return requireActiveSubscription(c, next);
+});
 app.route('/api/v1/organizations', organizationRoutes);
 app.route('/api/v1/organizations', billingRoutes);
 app.route('/api/v1/plans', planRoutes);
