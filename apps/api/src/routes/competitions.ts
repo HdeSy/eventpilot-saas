@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
 import { effectiveSubscription } from '../lib/billing';
@@ -25,18 +25,20 @@ const judgeSchema = z.object({ userId: z.string().min(1).max(128) });
 const entrySchema = z.object({ registrationId: z.string().min(1).max(128), categoryId: z.string().min(1).max(128) });
 const statusSchema = z.object({ status: z.enum(['draft', 'open', 'closed', 'completed']) });
 
-function database(c: { env: Bindings }) {
+type CompetitionContext = Context<{ Bindings: Bindings; Variables: Variables }>;
+
+function database(c: CompetitionContext) {
   if (!c.env.DB) throw new Error('D1 database binding is not configured.');
   return c.env.DB;
 }
-async function getMember(c: { env: Bindings; get: (key: 'user') => { id: string } }, organizationId: string) {
+async function getMember(c: CompetitionContext, organizationId: string) {
   return database(c).prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?')
     .bind(organizationId, c.get('user').id).first<{ role: string }>();
 }
 function canManage(role: string) {
   return ['owner', 'admin', 'event_manager'].includes(role);
 }
-function invalid(c: any, parsed: any) {
+function invalid(c: CompetitionContext, parsed: { error: { flatten: () => unknown } }) {
   return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
 }
 
