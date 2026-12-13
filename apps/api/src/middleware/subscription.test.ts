@@ -33,7 +33,7 @@ function createDatabase(role: string, status: string, trialEndsAt: string | null
   return database;
 }
 
-function createApp(role: string, status: string, trialEndsAt: string | null, periodEnd: string) {
+function createApp() {
   const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
   app.use('*', async (c, next) => {
     c.set('user', { id: 'user-1', name: 'Test', email: 'test@example.com', emailVerified: true });
@@ -51,7 +51,7 @@ describe('organization subscription middleware', () => {
   const past = '2000-01-01T00:00:00.000Z';
 
   it('allows an active organization to access its data', async () => {
-    const app = createApp('member', 'active', null, future);
+    const app = createApp();
     const response = await app.request('/api/v1/organizations/org-1/events', {}, {
       APP_ENV: 'test', DB: createDatabase('member', 'active', null, future) as unknown as D1Database,
     });
@@ -59,7 +59,7 @@ describe('organization subscription middleware', () => {
   });
 
   it('allows an expired organization owner to access billing but not events', async () => {
-    const app = createApp('owner', 'expired', null, past);
+    const app = createApp();
     const env = { APP_ENV: 'test', DB: createDatabase('owner', 'expired', null, past) as unknown as D1Database };
     const billing = await app.request('/api/v1/organizations/org-1/subscription', {}, env);
     const events = await app.request('/api/v1/organizations/org-1/events', {}, env);
@@ -68,7 +68,7 @@ describe('organization subscription middleware', () => {
   });
 
   it('blocks expired admins and members from billing and organization data', async () => {
-    const app = createApp('admin', 'expired', null, past);
+    const app = createApp();
     const response = await app.request('/api/v1/organizations/org-1/invoices', {}, {
       APP_ENV: 'test', DB: createDatabase('admin', 'expired', null, past) as unknown as D1Database,
     });
@@ -76,7 +76,7 @@ describe('organization subscription middleware', () => {
   });
 
   it('locks an expired trial immediately', async () => {
-    const app = createApp('owner', 'trialing', past, past);
+    const app = createApp();
     const response = await app.request('/api/v1/organizations/org-1/events', {}, {
       APP_ENV: 'test', DB: createDatabase('owner', 'trialing', past, past) as unknown as D1Database,
     });
