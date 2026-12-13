@@ -189,6 +189,15 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
       .bind(organizationId,competitionId).all<Record<string,unknown>>(),
     db(c).prepare('SELECT COUNT(*) AS total FROM competition_entries WHERE organization_id=? AND competition_id=?')
       .bind(organizationId,competitionId).first<{total:number}>(),
+    db(c).prepare(`SELECT sc.entry_id,sc.judge_user_id,u.name AS judge_name,si.criterion_id,
+        cr.name AS criterion_name,si.score,si.comment,cr.max_score,cr.weight_percent
+      FROM competition_score_items si
+      INNER JOIN competition_scorecards sc ON sc.id=si.scorecard_id AND sc.organization_id=si.organization_id
+      INNER JOIN user u ON u.id=sc.judge_user_id
+      INNER JOIN competition_criteria cr ON cr.id=si.criterion_id AND cr.organization_id=si.organization_id
+      WHERE sc.organization_id=? AND sc.competition_id=?
+      ORDER BY sc.entry_id,u.name,cr.sort_order,cr.name`)
+      .bind(organizationId,competitionId).all<Record<string,unknown>>(),
     db(c).prepare(`SELECT ce.id AS entry_id,r.full_name,r.team_name,cc.name AS category_name,
         j.user_id AS judge_user_id,u.name AS judge_name,sc.id AS scorecard_id,
         COALESCE(sc.status,'not_started') AS status,sc.total_weighted_score,sc.submitted_at,sc.locked_at
@@ -237,7 +246,7 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
     competitionStatus:competition.status,criteria:criteria.results,judges:judges.results,
     summary:{entryCount,judgeCount,requiredScorecards,submittedScorecards,
       pendingScorecards:Math.max(0,requiredScorecards-submittedScorecards),criteriaWeight:Number(criteriaWeight.toFixed(4))},
-    scorecards:progress.results,rankings,
+    scorecards:progress.results,scoreItems:scoreItems.results,rankings,
   });
 });
 
