@@ -181,7 +181,7 @@ scoringRoutes.get('/organizations/:organizationId/competitions/:competitionId/re
   if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can view results.'}},403);
   const competition=await getCompetition(c,organizationId,competitionId);
   if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
-  const [criteria,judges,entries,progress,rows]=await Promise.all([
+  const [criteria,judges,entries,scoreItems,progress,rows]=await Promise.all([
     db(c).prepare('SELECT id,name,max_score,weight_percent FROM competition_criteria WHERE organization_id=? AND competition_id=? ORDER BY sort_order,name')
       .bind(organizationId,competitionId).all<{id:string;name:string;max_score:number;weight_percent:number}>(),
     db(c).prepare(`SELECT j.user_id,u.name,u.email FROM competition_judges j
