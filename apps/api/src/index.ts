@@ -6,6 +6,7 @@ import { requireSession } from './middleware/session';
 import { requireActiveSubscription } from './middleware/subscription';
 import { organizationRoutes } from './routes/organizations';
 import { eventRoutes, publicEventRoutes } from './routes/events';
+import { competitionRoutes } from './routes/competitions';
 import { billingRoutes, planRoutes } from './routes/billing';
 import { rateLimit } from './lib/rate-limit';
 
@@ -89,6 +90,7 @@ app.route('/api/v1/organizations', organizationRoutes);
 app.route('/api/v1/organizations', billingRoutes);
 app.route('/api/v1/plans', planRoutes);
 app.route('/api/v1', eventRoutes);
+app.route('/api/v1', competitionRoutes);
 app.route('/api/v1/public/events', publicEventRoutes);
 
 app.notFound((c) =>
