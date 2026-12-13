@@ -91,7 +91,8 @@ export async function effectiveSubscription(db: D1Database, organizationId: stri
 
   // past_due, canceled, expired, and suspended subscriptions are never granted
   // organization-data access. Renewal is handled by the owner-only billing routes.
-
+  return row;
+}
 
 export function publicPlan(row: PlanRow) {
   return {
