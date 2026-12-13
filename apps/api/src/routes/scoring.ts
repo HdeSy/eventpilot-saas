@@ -165,6 +165,9 @@ scoringRoutes.post('/organizations/:organizationId/competitions/:competitionId/s
   const m=await member(c,organizationId);
   if(!m) return c.json({error:{code:'ORGANIZATION_NOT_FOUND',message:'Organization not found.'}},404);
   if(!manager(m.role)) return c.json({error:{code:'FORBIDDEN',message:'Only organization managers can lock submitted scorecards.'}},403);
+  const competition=await getCompetition(c,organizationId,competitionId);
+  if(!competition) return c.json({error:{code:'COMPETITION_NOT_FOUND',message:'Competition not found.'}},404);
+  if(competition.results_published_at) return c.json({error:{code:'RESULTS_PUBLISHED',message:'Scorecards cannot be changed after results are published.'}},409);
   const result=await db(c).prepare(`UPDATE competition_scorecards SET status='locked',locked_at=?,updated_at=?
     WHERE organization_id=? AND competition_id=? AND id=? AND status='submitted'`)
     .bind(new Date().toISOString(),new Date().toISOString(),organizationId,competitionId,c.req.param('scorecardId')).run();
