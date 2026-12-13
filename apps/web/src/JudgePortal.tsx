@@ -46,6 +46,7 @@ export default function JudgePortal({organizationId}:{organizationId:string}){
   if(!detail||!entryId)return;
   setBusy(true);setError('');setNotice('');
   try{
+   if(detail.criteria.some(c=>(scores[c.id]?.score??'').trim()===''))throw new Error('Enter a score for every criterion. A zero is allowed, but blank scores are not.');
    const payload={scores:detail.criteria.map(c=>({criterionId:c.id,score:Number(scores[c.id]?.score),comment:scores[c.id]?.comment??''}))};
    if(payload.scores.some(x=>!Number.isFinite(x.score)))throw new Error('Enter a valid score for every criterion.');
    await api(base+'/competitions/'+selected+'/entries/'+entryId+'/score',{method:'PUT',body:JSON.stringify(payload)});
