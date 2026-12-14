@@ -238,11 +238,11 @@ organizationRoutes.post('/:organizationId/invitations/:invitationId/resend', asy
   if (!actor || !['owner', 'admin'].includes(actor.role)) {
     return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may resend invitations.' } }, 403);
   }
-  const invitation = await db.prepare(`SELECT i.email, i.role, i.token_hash AS tokenHash, o.name AS organizationName
+  const invitation = await db.prepare(`SELECT i.email, i.role, i.token_hash AS tokenHash, i.expires_at AS expiresAt, o.name AS organizationName
     FROM organization_invitations i INNER JOIN organizations o ON o.id=i.organization_id
     WHERE i.organization_id=? AND i.id=? AND i.accepted_at IS NULL`)
     .bind(organizationId, invitationId)
-    .first<{ email: string; role: string; tokenHash: string; organizationName: string }>();
+    .first<{ email: string; role: string; tokenHash: string; expiresAt: string; organizationName: string }>();
   if (!invitation) return c.json({ error: { code: 'NOT_FOUND', message: 'Pending invitation not found.' } }, 404);
 
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -259,8 +259,8 @@ organizationRoutes.post('/:organizationId/invitations/:invitationId/resend', asy
       role: invitation.role, token, expiresAt,
     });
   } catch (error) {
-    await db.prepare('UPDATE organization_invitations SET token_hash=? WHERE id=? AND accepted_at IS NULL')
-      .bind(invitation.tokenHash, invitationId).run();
+    await db.prepare('UPDATE organization_invitations SET token_hash=?, expires_at=? WHERE id=? AND accepted_at IS NULL')
+      .bind(invitation.tokenHash, invitation.expiresAt, invitationId).run();
     return c.json({ error: { code: 'INVITATION_EMAIL_FAILED', message: error instanceof Error ? error.message : 'Invitation email could not be sent.' } }, 502);
   }
   return c.json({ resent: true, expiresAt });
