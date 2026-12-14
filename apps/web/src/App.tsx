@@ -190,7 +190,9 @@ function DashboardApp() {
       const result = await api<{ user: User }>(endpoint, { method: 'POST', body: JSON.stringify(payload) });
       setUser(result.user);
       await loadOrganizations();
-      setNotice(authMode === 'signup' ? 'Your account is ready. Create your organization to get started.' : 'Welcome back.');
+      setNotice(new URLSearchParams(window.location.search).has('invite')
+        ? 'Your account is ready. EventPilot is accepting your organization invitation…'
+        : authMode === 'signup' ? 'Your account is ready. Create your organization to get started.' : 'Welcome back.');
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -316,7 +318,9 @@ function DashboardApp() {
         <form className="auth-card" onSubmit={handleAuth}>
           <span className="form-kicker">{authMode === 'signin' ? 'YOUR WORKSPACE AWAITS' : 'GET STARTED'}</span>
           <h2>{authMode === 'signin' ? 'Welcome back' : 'Create your account'}</h2>
-          <p className="muted">{authMode === 'signin' ? 'Sign in to manage your organization and events.' : 'Start organizing your events with EventPilot.'}</p>
+          <p className="muted">{new URLSearchParams(window.location.search).has('invite')
+            ? 'You have an organization invitation. Sign in or create an account using the email address that received the invitation.'
+            : authMode === 'signin' ? 'Sign in to manage your organization and events.' : 'Start organizing your events with EventPilot.'}</p>
           {authMode === 'signup' && <label>Full name<input required minLength={2} value={authForm.name} onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })} placeholder="Your name" /></label>}
           <label>Email address<input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="you@example.com" autoComplete="email" /></label>
           <label>Password<input required type="password" minLength={12} value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="At least 12 characters" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} /></label>

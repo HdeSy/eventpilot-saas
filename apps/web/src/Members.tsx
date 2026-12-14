@@ -17,7 +17,6 @@ export default function Members({ organizationId, currentRole }: { organizationI
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [inviteLink, setInviteLink] = useState('');
   const canManage = ['owner', 'admin'].includes(currentRole);
   const base = `/api/v1/organizations/${organizationId}`;
   const load = useCallback(async () => {
@@ -27,13 +26,21 @@ export default function Members({ organizationId, currentRole }: { organizationI
   }, [organizationId, canManage]);
   useEffect(() => { load().catch((err:Error) => setError(err.message)); }, [load]);
   async function invite(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(''); setNotice(''); setInviteLink('');
+    event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      const result = await request<{invitation:{token:string;email:string;expiresAt:string}}>(`${base}/invitations`, {method:'POST',body:JSON.stringify({email,role})});
-      setInviteLink(`${window.location.origin}/?invite=${encodeURIComponent(result.invitation.token)}`);
+      const result = await request<{invitation:{email:string;expiresAt:string;emailSent:boolean}}>(`${base}/invitations`, {method:'POST',body:JSON.stringify({email,role})});
       setEmail(''); await load();
-      setNotice(`Invitation created for ${result.invitation.email}. Share the secure link below; it expires on ${dateLabel(result.invitation.expiresAt)}.`);
+      setNotice(`Invitation email sent to ${result.invitation.email}. The secure link expires on ${dateLabel(result.invitation.expiresAt)}.`);
     } catch(err) { setError((err as Error).message); } finally { setBusy(false); }
+  }
+  async function resendInvitation(item:Invitation) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await request<{expiresAt:string}>(`${base}/invitations/${item.id}/resend`,{method:'POST'});
+      await load();
+      setNotice(`A new invitation email was sent to ${item.email}. The link expires on ${dateLabel(result.expiresAt)}.`);
+    } catch(err) { setError((err as Error).message); }
+    finally { setBusy(false); }
   }
   async function removeMember(member:Member) {
     if (!window.confirm(`Remove ${member.name} (${member.email}) from this organization? Their account will remain intact.`)) return;
@@ -58,14 +65,13 @@ export default function Members({ organizationId, currentRole }: { organizationI
         <label>Organization role<select value={role} onChange={e=>setRole(e.target.value)}><option value="judge">Judge</option><option value="event_manager">Event Manager</option><option value="member">Member</option><option value="admin">Admin</option></select></label>
         <button className="button button-primary" disabled={busy || !email.trim()}>{busy?'Creating invitation…':'＋ Create invitation'}</button>
       </form>
-      {inviteLink && <div className="form-hint"><strong>Share this invitation link</strong><p>The invitee must sign in or create an account using the invited email address to accept it.</p><input readOnly value={inviteLink} aria-label="Invitation link"/><button className="button button-outline" type="button" onClick={()=>navigator.clipboard.writeText(inviteLink).then(()=>setNotice('Invitation link copied.')).catch(()=>setNotice('Please copy the invitation link manually.'))}>Copy invitation link</button></div>}
-      <p className="form-hint">Invitations expire after 7 days. EventPilot creates a shareable invitation link; invitation emails are not sent automatically.</p>
+      <p className="form-hint">EventPilot automatically emails the invitation. The recipient can create an account or sign in using this invited email address. Invitations expire after 7 days.</p>
     </div>
     <div className="plans-section"><div className="panel-heading"><div><span className="section-kicker">ACTIVE ACCESS</span><h3>Organization members</h3></div></div>
       {members.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Member</th><th>Role</th><th>Joined</th><th>Actions</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td><strong>{m.name}</strong><small>{m.email}</small></td><td><span className="status-pill status-published">{m.role.replace('_',' ')}</span></td><td>{dateLabel(m.joinedAt)}</td><td>{m.role!=='owner' && m.userId!=='' && <button className="small-action danger-action" disabled={busy} onClick={()=>removeMember(m)}>Remove</button>}</td></tr>)}</tbody></table></div>:<p className="muted">No organization members found.</p>}
     </div>
     <div className="plans-section"><div className="panel-heading"><div><span className="section-kicker">AWAITING ACCEPTANCE</span><h3>Pending invitations</h3></div><span className="status-pill">{invitations.length} pending</span></div>
-      {invitations.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Expires</th><th>Actions</th></tr></thead><tbody>{invitations.map(i=><tr key={i.id}><td><strong>{i.email}</strong></td><td>{i.role.replace('_',' ')}</td><td>{i.invitedBy}</td><td>{dateLabel(i.expiresAt)}</td><td><button className="small-action danger-action" disabled={busy} onClick={()=>cancelInvitation(i)}>Cancel</button></td></tr>)}</tbody></table></div>:<p className="muted">There are no pending invitations.</p>}
+      {invitations.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Expires</th><th>Actions</th></tr></thead><tbody>{invitations.map(i=><tr key={i.id}><td><strong>{i.email}</strong></td><td>{i.role.replace('_',' ')}</td><td>{i.invitedBy}</td><td>{dateLabel(i.expiresAt)}</td><td><div className="event-actions"><button className="small-action" disabled={busy} onClick={()=>resendInvitation(i)}>Resend email</button><button className="small-action danger-action" disabled={busy} onClick={()=>cancelInvitation(i)}>Cancel</button></div></td></tr>)}</tbody></table></div>:<p className="muted">There are no pending invitations.</p>}
     </div>
   </section>;
 }

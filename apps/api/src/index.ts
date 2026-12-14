@@ -16,6 +16,8 @@ export type Bindings = {
   APP_ORIGIN?: string;
   AUTH_BASE_URL?: string;
   BETTER_AUTH_SECRET?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
   DB?: D1Database;
 };
 
@@ -73,6 +75,14 @@ app.get('/health', readinessHandler);
 app.use('/api/auth/*', rateLimit({ scope: 'auth', limit: 10, windowSeconds: 60 }));
 app.use('/api/v1/public/events/*/register', rateLimit({ scope: 'public-registration', limit: 5, windowSeconds: 600 }));
 app.use('/api/v1/public/events/*', rateLimit({ scope: 'public-events', limit: 60, windowSeconds: 60 }));
+app.use('/api/v1/organizations/*/invitations', async (c, next) => {
+  if (c.req.method !== 'POST') return next();
+  return rateLimit({ scope: 'invitation-email', limit: 10, windowSeconds: 3600 })(c, next);
+});
+app.use('/api/v1/organizations/*/invitations/*/resend', async (c, next) => {
+  if (c.req.method !== 'POST') return next();
+  return rateLimit({ scope: 'invitation-email-resend', limit: 5, windowSeconds: 3600 })(c, next);
+});
 
 app.on(['GET', 'POST'], '/api/auth/*', (c) => {
   if (!c.env.DB || !c.env.BETTER_AUTH_SECRET) {
