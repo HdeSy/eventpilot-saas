@@ -75,6 +75,8 @@ app.get('/health', readinessHandler);
 app.use('/api/auth/*', rateLimit({ scope: 'auth', limit: 10, windowSeconds: 60 }));
 app.use('/api/v1/public/events/*/register', rateLimit({ scope: 'public-registration', limit: 5, windowSeconds: 600 }));
 app.use('/api/v1/public/events/*', rateLimit({ scope: 'public-events', limit: 60, windowSeconds: 60 }));
+app.use('/api/v1/organizations/*/invitations', rateLimit({ scope: 'invitation-email', limit: 10, windowSeconds: 3600 }));
+app.use('/api/v1/organizations/*/invitations/*/resend', rateLimit({ scope: 'invitation-email-resend', limit: 5, windowSeconds: 3600 }));
 
 app.on(['GET', 'POST'], '/api/auth/*', (c) => {
   if (!c.env.DB || !c.env.BETTER_AUTH_SECRET) {
