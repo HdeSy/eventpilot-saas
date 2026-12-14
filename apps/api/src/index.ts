@@ -16,6 +16,8 @@ export type Bindings = {
   APP_ORIGIN?: string;
   AUTH_BASE_URL?: string;
   BETTER_AUTH_SECRET?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
   DB?: D1Database;
 };
 
