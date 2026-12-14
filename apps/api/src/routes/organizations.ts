@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
 import { effectiveSubscription, subscriptionAllowsAccess } from '../lib/billing';
+import { sendOrganizationInvitationEmail } from '../lib/email';
 
 const createOrganizationSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -103,10 +104,21 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(invitationId, organizationId, parsed.data.email.toLowerCase(), parsed.data.role, tokenHash, user.id, expiresAt, now.toISOString()).run();
 
+  try {
+    await sendOrganizationInvitationEmail(c.env, {
+      email: parsed.data.email.toLowerCase(), organizationName: organization.name,
+      role: parsed.data.role, token, expiresAt,
+    });
+  } catch (error) {
+    await db.prepare('DELETE FROM organization_invitations WHERE id = ? AND accepted_at IS NULL')
+      .bind(invitationId).run();
+    return c.json({ error: { code: 'INVITATION_EMAIL_FAILED', message: error instanceof Error ? error.message : 'Invitation email could not be sent.' } }, 502);
+  }
+
   return c.json({
     invitation: {
       id: invitationId, organization: organization.name,
-      email: parsed.data.email.toLowerCase(), role: parsed.data.role, expiresAt, token,
+      email: parsed.data.email.toLowerCase(), role: parsed.data.role, expiresAt, emailSent: true,
     },
   }, 201);
 });
@@ -214,6 +226,44 @@ organizationRoutes.delete('/:organizationId/members/:memberId', async (c) => {
   }
   await db.prepare('DELETE FROM organization_members WHERE organization_id=? AND id=?').bind(organizationId, memberId).run();
   return c.json({ removed: true });
+});
+
+organizationRoutes.post('/:organizationId/invitations/:invitationId/resend', async (c) => {
+  const db = getDb(c);
+  const organizationId = c.req.param('organizationId');
+  const invitationId = c.req.param('invitationId');
+  const user = c.get('user');
+  const actor = await db.prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(organizationId, user.id).first<{ role: string }>();
+  if (!actor || !['owner', 'admin'].includes(actor.role)) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may resend invitations.' } }, 403);
+  }
+  const invitation = await db.prepare(`SELECT i.email, i.role, i.token_hash AS tokenHash, o.name AS organizationName
+    FROM organization_invitations i INNER JOIN organizations o ON o.id=i.organization_id
+    WHERE i.organization_id=? AND i.id=? AND i.accepted_at IS NULL`)
+    .bind(organizationId, invitationId)
+    .first<{ email: string; role: string; tokenHash: string; organizationName: string }>();
+  if (!invitation) return c.json({ error: { code: 'NOT_FOUND', message: 'Pending invitation not found.' } }, 404);
+
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  const tokenHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  await db.prepare('UPDATE organization_invitations SET token_hash=?, expires_at=?, created_at=? WHERE id=? AND accepted_at IS NULL')
+    .bind(tokenHash, expiresAt, new Date().toISOString(), invitationId).run();
+  try {
+    await sendOrganizationInvitationEmail(c.env, {
+      email: invitation.email, organizationName: invitation.organizationName,
+      role: invitation.role, token, expiresAt,
+    });
+  } catch (error) {
+    await db.prepare('UPDATE organization_invitations SET token_hash=? WHERE id=? AND accepted_at IS NULL')
+      .bind(invitation.tokenHash, invitationId).run();
+    return c.json({ error: { code: 'INVITATION_EMAIL_FAILED', message: error instanceof Error ? error.message : 'Invitation email could not be sent.' } }, 502);
+  }
+  return c.json({ resent: true, expiresAt });
 });
 
 organizationRoutes.delete('/:organizationId/invitations/:invitationId', async (c) => {
