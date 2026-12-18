@@ -16,7 +16,7 @@ async function membership(c: BillingContext, organizationId: string) {
     .bind(organizationId, c.get('user').id).first<{ role: string }>();
 }
 function canBill(role: string) {
-  return ['owner', 'admin'].includes(role);
+  return role === 'owner';
 }
 
 planRoutes.get('/', async (c) => {
@@ -75,9 +75,15 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
-  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only owners and admins can manage subscriptions.' } }, 403);
+  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can manage subscriptions and billing.' } }, 403);
+
+  const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
+  if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+    return c.json({ error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Provide an Idempotency-Key header between 8 and 128 characters.' } }, 400);
+  }
   const parsed = checkoutSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
+
   const database = db(c);
   const plan = await database.prepare('SELECT * FROM subscription_plans WHERE code=? AND is_active=1')
     .bind(parsed.data.planCode).first<PlanRow>();
@@ -86,28 +92,59 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
     .bind(organizationId).first<{ id: string }>();
   if (!current) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'Subscription is not initialized.' } }, 404);
 
+  const fingerprint = JSON.stringify({ planCode: parsed.data.planCode, billingCycle: parsed.data.billingCycle });
+  const processingToken = crypto.randomUUID();
   const now = new Date();
+  const nowIso = now.toISOString();
+  await database.prepare(`INSERT OR IGNORE INTO checkout_idempotency
+    (organization_id, idempotency_key, request_fingerprint, processing_token, created_at)
+    VALUES (?, ?, ?, ?, ?)`)
+    .bind(organizationId, idempotencyKey, fingerprint, processingToken, nowIso).run();
+
+  const claim = await database.prepare(`SELECT request_fingerprint, processing_token, response_json
+    FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=?`)
+    .bind(organizationId, idempotencyKey)
+    .first<{ request_fingerprint: string; processing_token: string; response_json: string | null }>();
+  if (!claim) return c.json({ error: { code: 'CHECKOUT_CLAIM_FAILED', message: 'Checkout could not be reserved. Please retry.' } }, 503);
+  if (claim.request_fingerprint !== fingerprint) {
+    return c.json({ error: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'This idempotency key was already used for a different checkout request.' } }, 409);
+  }
+  if (claim.processing_token !== processingToken) {
+    if (claim.response_json) return c.json(JSON.parse(claim.response_json));
+    return c.json({ error: { code: 'CHECKOUT_IN_PROGRESS', message: 'A checkout with this key is still processing. Retry with the same key shortly.' } }, 409);
+  }
+
   const end = periodEnd(now, parsed.data.billingCycle as BillingCycle);
   const amount = parsed.data.billingCycle === 'annual' ? plan.annual_price_php : plan.monthly_price_php;
   const invoiceId = crypto.randomUUID();
   const reference = `SIM-${now.getTime()}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
   const description = `Simulated ${parsed.data.billingCycle} subscription for ${plan.name}`;
-  await database.batch([
-    database.prepare(`UPDATE organization_subscriptions SET plan_id=?, status='active', billing_cycle=?,
-      current_period_start=?, current_period_end=?, trial_started_at=NULL, trial_ends_at=NULL,
-      grace_ends_at=NULL, cancel_at_period_end=0, canceled_at=NULL, updated_at=? WHERE organization_id=?`)
-      .bind(plan.id, parsed.data.billingCycle, now.toISOString(), end.toISOString(), now.toISOString(), organizationId),
-    database.prepare(`INSERT INTO subscription_invoices
-      (id, organization_id, subscription_id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'simulated_paid', ?, ?, ?, ?)`)
-      .bind(invoiceId, organizationId, current.id, plan.code, parsed.data.billingCycle, amount, reference, description, now.toISOString(), now.toISOString()),
-  ]);
-  return c.json({
+  const responseBody = {
     message: 'Simulated checkout completed. No real payment was processed.',
     paymentMode: 'simulation',
     subscription: { plan: plan.code, status: 'active', billingCycle: parsed.data.billingCycle, currentPeriodEnd: end.toISOString() },
     invoice: { id: invoiceId, referenceCode: reference, amountPhp: amount, status: 'simulated_paid' },
-  }, 200);
+  };
+  try {
+    await database.batch([
+      database.prepare(`UPDATE organization_subscriptions SET plan_id=?, status='active', billing_cycle=?,
+        current_period_start=?, current_period_end=?, trial_started_at=NULL, trial_ends_at=NULL,
+        grace_ends_at=NULL, cancel_at_period_end=0, canceled_at=NULL, updated_at=? WHERE organization_id=?`)
+        .bind(plan.id, parsed.data.billingCycle, nowIso, end.toISOString(), nowIso, organizationId),
+      database.prepare(`INSERT INTO subscription_invoices
+        (id, organization_id, subscription_id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'simulated_paid', ?, ?, ?, ?)`)
+        .bind(invoiceId, organizationId, current.id, plan.code, parsed.data.billingCycle, amount, reference, description, nowIso, nowIso),
+      database.prepare(`UPDATE checkout_idempotency SET response_json=?, completed_at=?
+        WHERE organization_id=? AND idempotency_key=? AND processing_token=?`)
+        .bind(JSON.stringify(responseBody), nowIso, organizationId, idempotencyKey, processingToken),
+    ]);
+  } catch (error) {
+    await database.prepare('DELETE FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=? AND processing_token=?')
+      .bind(organizationId, idempotencyKey, processingToken).run();
+    throw error;
+  }
+  return c.json(responseBody, 200);
 });
 
 billingRoutes.post('/:organizationId/cancel', async (c) => {
