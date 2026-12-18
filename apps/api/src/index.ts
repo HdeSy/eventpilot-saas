@@ -8,6 +8,7 @@ import { organizationRoutes } from './routes/organizations';
 import { eventRoutes, publicEventRoutes } from './routes/events';
 import { competitionRoutes } from './routes/competitions';
 import { scoringRoutes } from './routes/scoring';
+import { attendanceRoutes, publicAttendanceRoutes } from './routes/attendance';
 import { billingRoutes, planRoutes } from './routes/billing';
 import { rateLimit } from './lib/rate-limit';
 
@@ -108,6 +109,8 @@ app.route('/api/v1/plans', planRoutes);
 app.route('/api/v1', eventRoutes);
 app.route('/api/v1', competitionRoutes);
 app.route('/api/v1', scoringRoutes);
+app.route('/api/v1', attendanceRoutes);
+app.route('/api/v1/public/events', publicAttendanceRoutes);
 app.route('/api/v1/public/events', publicEventRoutes);
 
 app.notFound((c) =>
