@@ -423,7 +423,7 @@ function DashboardApp() {
                 {subscription?.current_period_end && <p className="form-hint">Current period ends: {dateLabel(subscription.current_period_end)}{subscription.cancel_at_period_end ? ' · Cancellation scheduled' : ''}</p>}
                 {usage ? Object.entries(usage.usage).filter(([key]) => key !== 'apiCallsToday').map(([key,item]) => <div className="usage-item" key={key}><div><span>{key === 'members' ? 'Team members' : key === 'registrations' ? 'Registrations this month' : 'Storage'}</span><strong>{item.used} / {item.limit < 0 ? 'Unlimited' : key === 'storageMb' ? `${item.limit} MB` : item.limit}</strong></div><div className="usage-track"><span style={{width:`${item.limit < 0 ? 0 : Math.min(100,item.used/Math.max(1,item.limit)*100)}%`}} /></div></div>) : <p className="muted">Usage data is not available yet.</p>}
                 <div className="plan-footnote">Payments are simulated for this academic project. No real payment is collected.</div>
-                {['owner','admin'].includes(selectedOrganization?.role ?? '') && <div className="subscription-actions">
+                {selectedOrganization?.role === 'owner' && <div className="subscription-actions">
                   {subscription?.status === 'active' && Number(subscription.cancel_at_period_end) === 1
                     ? <button className="button button-outline" disabled={busy} onClick={reactivateSubscription}>Reactivate subscription</button>
                     : (subscription?.status === 'active' || subscription?.status === 'trialing') && <button className="button button-outline danger-action" disabled={busy} onClick={cancelSubscription}>Cancel subscription</button>}
