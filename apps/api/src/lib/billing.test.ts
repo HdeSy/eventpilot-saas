@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { periodEnd, periodKey, publicPlan, subscriptionAllowsAccess, canManageBilling, type PlanRow } from './billing';
+import { periodEnd, periodKey, publicPlan, subscriptionAllowsAccess, canManageBilling, checkoutClaimDisposition, type PlanRow } from './billing';
 
 describe('billing helpers', () => {
   it('uses calendar months for monthly periods', () => {
@@ -134,5 +134,43 @@ describe('billing authorization policy', () => {
     for (const role of ['admin', 'event_manager', 'judge', 'member', 'participant', '', null, undefined]) {
       expect(canManageBilling(role)).toBe(false);
     }
+  });
+});
+
+describe('checkout idempotency claim policy', () => {
+  const now = '2026-12-19T10:00:00.000Z';
+  const fingerprint = JSON.stringify({ planCode: 'standard', billingCycle: 'monthly' });
+  const token = 'retry-token';
+
+  it('allows the current processor to continue its own claim', () => {
+    expect(checkoutClaimDisposition({
+      request_fingerprint: fingerprint, processing_token: token,
+      response_json: null, processing_expires_at: '2026-12-19T10:05:00.000Z',
+    }, fingerprint, token, now)).toBe('owned');
+  });
+
+  it('replays a completed request even when retried with a new token', () => {
+    expect(checkoutClaimDisposition({
+      request_fingerprint: fingerprint, processing_token: 'old-token',
+      response_json: '{"message":"completed"}', processing_expires_at: null,
+    }, fingerprint, token, now)).toBe('replay');
+  });
+
+  it('permits recovery only after the processing lease expires', () => {
+    const claim = {
+      request_fingerprint: fingerprint, processing_token: 'old-token',
+      response_json: null, processing_expires_at: '2026-12-19T09:59:59.000Z',
+    };
+    expect(checkoutClaimDisposition(claim, fingerprint, token, now)).toBe('recover');
+    expect(checkoutClaimDisposition({
+      ...claim, processing_expires_at: '2026-12-19T10:00:01.000Z',
+    }, fingerprint, token, now)).toBe('in_progress');
+  });
+
+  it('rejects reuse of a key with a different plan or billing cycle', () => {
+    expect(checkoutClaimDisposition({
+      request_fingerprint: fingerprint, processing_token: 'old-token',
+      response_json: null, processing_expires_at: '2026-12-19T09:00:00.000Z',
+    }, JSON.stringify({ planCode: 'premium', billingCycle: 'annual' }), token, now)).toBe('conflict');
   });
 });
