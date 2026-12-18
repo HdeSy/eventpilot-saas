@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS checkout_idempotency (
   processing_token TEXT NOT NULL,
   response_json TEXT,
   created_at TEXT NOT NULL,
+  processing_expires_at TEXT,
   completed_at TEXT,
   PRIMARY KEY (organization_id, idempotency_key)
 );
