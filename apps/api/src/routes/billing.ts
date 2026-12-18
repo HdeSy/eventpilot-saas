@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
-import { effectiveSubscription, periodEnd, publicPlan, type BillingCycle, type PlanRow } from '../lib/billing';
+import { effectiveSubscription, periodEnd, publicPlan, canManageBilling, type BillingCycle, type PlanRow } from '../lib/billing';
 
 type BillingContext = Context<{ Bindings: Bindings; Variables: Variables }>;
 export const planRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
@@ -15,9 +15,6 @@ async function membership(c: BillingContext, organizationId: string) {
   return db(c).prepare('SELECT role FROM organization_members WHERE organization_id=? AND user_id=?')
     .bind(organizationId, c.get('user').id).first<{ role: string }>();
 }
-function canBill(role: string) {
-  return role === 'owner';
-}
 
 planRoutes.get('/', async (c) => {
   const plans = await db(c).prepare("SELECT * FROM subscription_plans WHERE is_active=1 AND code IN ('trial','standard','premium') ORDER BY monthly_price_php")
@@ -27,7 +24,9 @@ planRoutes.get('/', async (c) => {
 
 billingRoutes.get('/:organizationId/subscription', async (c) => {
   const organizationId = c.req.param('organizationId');
-  if (!await membership(c, organizationId)) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManageBilling(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can view subscription details.' } }, 403);
   const subscription = await effectiveSubscription(db(c), organizationId);
   if (!subscription) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'No subscription is configured.' } }, 404);
   return c.json({ subscription });
@@ -60,7 +59,9 @@ billingRoutes.get('/:organizationId/usage', async (c) => {
 
 billingRoutes.get('/:organizationId/invoices', async (c) => {
   const organizationId = c.req.param('organizationId');
-  if (!await membership(c, organizationId)) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  const member = await membership(c, organizationId);
+  if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
+  if (!canManageBilling(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can view billing invoices.' } }, 403);
   const result = await db(c).prepare(
     'SELECT id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at FROM subscription_invoices WHERE organization_id=? ORDER BY issued_at DESC LIMIT 100',
   ).bind(organizationId).all();
@@ -75,7 +76,7 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
-  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can manage subscriptions and billing.' } }, 403);
+  if (!canManageBilling(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can manage subscriptions and billing.' } }, 403);
 
   const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
   if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
