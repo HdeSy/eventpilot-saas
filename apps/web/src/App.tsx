@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import PublicEventPage from './PublicEventPage';
 import Competitions from './Competitions';
@@ -41,6 +41,7 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 function DashboardApp() {
+  const checkoutKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState('');
@@ -268,10 +269,15 @@ function DashboardApp() {
     if (!window.confirm(`Continue with the simulated ${billingCycle} ${plan.name} subscription? No real payment will be collected.`)) return;
     setBusy(true); setError(''); setNotice('');
     try {
+      const fingerprint = JSON.stringify({ planCode: plan.code, billingCycle });
+      if (!checkoutKeyRef.current || checkoutKeyRef.current.fingerprint !== fingerprint) {
+        checkoutKeyRef.current = { fingerprint, key: crypto.randomUUID() };
+      }
       const result = await api<{ message: string; invoice: { referenceCode: string; amountPhp: number } }>(
         `/api/v1/organizations/${organizationId}/checkout`,
-        { method: 'POST', body: JSON.stringify({ planCode: plan.code, billingCycle }) },
+        { method: 'POST', headers: { 'Idempotency-Key': checkoutKeyRef.current.key }, body: JSON.stringify({ planCode: plan.code, billingCycle }) },
       );
+      checkoutKeyRef.current = null;
       await loadBilling(organizationId);
       setNotice(`${result.message} Reference: ${result.invoice.referenceCode}.`);
     } catch (err) { setError((err as Error).message); }
