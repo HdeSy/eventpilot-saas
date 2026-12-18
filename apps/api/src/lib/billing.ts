@@ -136,3 +136,26 @@ export function publicPlan(row: PlanRow) {
 export function canManageBilling(role: string | null | undefined) {
   return role === 'owner';
 }
+
+export type CheckoutClaimSnapshot = {
+  request_fingerprint: string;
+  processing_token: string;
+  response_json: string | null;
+  processing_expires_at: string | null;
+};
+
+export type CheckoutClaimDisposition = 'owned' | 'replay' | 'recover' | 'in_progress' | 'conflict';
+
+/** Decide whether a checkout retry owns, replays, conflicts with, or may recover a claim. */
+export function checkoutClaimDisposition(
+  claim: CheckoutClaimSnapshot,
+  fingerprint: string,
+  processingToken: string,
+  nowIso: string,
+): CheckoutClaimDisposition {
+  if (claim.request_fingerprint !== fingerprint) return 'conflict';
+  if (claim.processing_token === processingToken) return 'owned';
+  if (claim.response_json) return 'replay';
+  if (claim.processing_expires_at && claim.processing_expires_at <= nowIso) return 'recover';
+  return 'in_progress';
+}
