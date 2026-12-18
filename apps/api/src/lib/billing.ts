@@ -131,3 +131,8 @@ export function publicPlan(row: PlanRow) {
     },
   };
 }
+
+/** Billing state changes and billing records are restricted to the organization owner. */
+export function canManageBilling(role: string | null | undefined) {
+  return role === 'owner';
+}
