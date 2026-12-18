@@ -45,7 +45,7 @@ The public plan API returns existing usage quotas and a centralized entitlements
 ## Billing authorization and checkout safety
 
 - Only the organization member whose role is `owner` may view or execute subscription-management actions that change billing state, including checkout, cancellation, and reactivation. Organization admins and all other roles are denied by the API regardless of subscription status.
-- Checkout requires an `Idempotency-Key` request header (8–128 characters). The key is unique within an organization and bound to the requested plan and billing cycle. Repeating a completed request with the same key returns the original response; reusing the key with different request data returns a conflict. A concurrent retry while the first request is still processing receives a retryable conflict response.
+- Checkout requires an `Idempotency-Key` request header (8–128 characters). The key is unique within an organization and bound to the requested plan and billing cycle. Repeating a completed request with the same key returns the original response; reusing the key with different request data returns a conflict. A concurrent retry while the first request is still processing receives a retryable conflict response. Processing claims have a five-minute lease so a retry can recover a claim abandoned by a crashed worker. Final subscription and invoice writes are fenced by the current claim token, preventing a worker whose lease was taken over from issuing a duplicate invoice.
 - Checkout idempotency records are stored in `checkout_idempotency`; the schema is introduced by migration 0008. Apply that migration to each D1 environment before deploying the code that uses it.
 
 ## Member quota concurrency
