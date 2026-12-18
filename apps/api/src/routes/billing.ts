@@ -143,19 +143,32 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
     invoice: { id: invoiceId, referenceCode: reference, amountPhp: amount, status: 'simulated_paid' },
   };
   try {
-    await database.batch([
+    const batchResults = await database.batch([
       database.prepare(`UPDATE organization_subscriptions SET plan_id=?, status='active', billing_cycle=?,
         current_period_start=?, current_period_end=?, trial_started_at=NULL, trial_ends_at=NULL,
-        grace_ends_at=NULL, cancel_at_period_end=0, canceled_at=NULL, updated_at=? WHERE organization_id=?`)
-        .bind(plan.id, parsed.data.billingCycle, nowIso, end.toISOString(), nowIso, organizationId),
+        grace_ends_at=NULL, cancel_at_period_end=0, canceled_at=NULL, updated_at=?
+        WHERE organization_id=? AND EXISTS (
+          SELECT 1 FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=?
+            AND processing_token=? AND response_json IS NULL
+        )`)
+        .bind(plan.id, parsed.data.billingCycle, nowIso, end.toISOString(), nowIso, organizationId,
+          organizationId, idempotencyKey, processingToken),
       database.prepare(`INSERT INTO subscription_invoices
         (id, organization_id, subscription_id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'simulated_paid', ?, ?, ?, ?)`)
-        .bind(invoiceId, organizationId, current.id, plan.code, parsed.data.billingCycle, amount, reference, description, nowIso, nowIso),
+        SELECT ?, ?, ?, ?, ?, ?, 'simulated_paid', ?, ?, ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=?
+            AND processing_token=? AND response_json IS NULL
+        )`)
+        .bind(invoiceId, organizationId, current.id, plan.code, parsed.data.billingCycle, amount, reference, description, nowIso, nowIso,
+          organizationId, idempotencyKey, processingToken),
       database.prepare(`UPDATE checkout_idempotency SET response_json=?, completed_at=?, processing_expires_at=NULL
-        WHERE organization_id=? AND idempotency_key=? AND processing_token=?`)
+        WHERE organization_id=? AND idempotency_key=? AND processing_token=? AND response_json IS NULL`)
         .bind(JSON.stringify(responseBody), nowIso, organizationId, idempotencyKey, processingToken),
     ]);
+    if (!batchResults[0]?.meta.changes) {
+      return c.json({ error: { code: 'CHECKOUT_CLAIM_LOST', message: 'Checkout ownership changed. Retry with the same idempotency key.' } }, 409);
+    }
   } catch (error) {
     await database.prepare('DELETE FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=? AND processing_token=?')
       .bind(organizationId, idempotencyKey, processingToken).run();
