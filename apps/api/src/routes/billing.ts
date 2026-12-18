@@ -152,7 +152,7 @@ billingRoutes.post('/:organizationId/cancel', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
-  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only owners and admins can manage subscriptions.' } }, 403);
+  if (!canManageBilling(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can manage subscriptions and billing.' } }, 403);
   const subscription = await effectiveSubscription(db(c), organizationId);
   if (!subscription) return c.json({ error: { code: 'SUBSCRIPTION_NOT_FOUND', message: 'Subscription not found.' } }, 404);
   if (subscription.status === 'trialing') {
@@ -171,7 +171,7 @@ billingRoutes.post('/:organizationId/reactivate', async (c) => {
   const organizationId = c.req.param('organizationId');
   const member = await membership(c, organizationId);
   if (!member) return c.json({ error: { code: 'ORGANIZATION_NOT_FOUND', message: 'Organization not found.' } }, 404);
-  if (!canBill(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only owners and admins can manage subscriptions.' } }, 403);
+  if (!canManageBilling(member.role)) return c.json({ error: { code: 'FORBIDDEN', message: 'Only the organization owner can manage subscriptions and billing.' } }, 403);
   const result = await db(c).prepare(`UPDATE organization_subscriptions SET cancel_at_period_end=0, updated_at=?
     WHERE organization_id=? AND status='active' AND cancel_at_period_end=1`)
     .bind(new Date().toISOString(), organizationId).run();
