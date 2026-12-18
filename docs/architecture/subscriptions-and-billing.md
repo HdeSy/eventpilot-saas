@@ -42,9 +42,20 @@ The public plan API returns existing usage quotas and a centralized entitlements
 - Registration entitlement enforcement is applied in the public registration API. Other feature limits must be enforced when the relevant modules are completed.
 - Migration 0007 centralizes approved plan limits; it does not claim that every future module is already implemented.
 
+## Billing authorization and checkout safety
+
+- Only the organization member whose role is `owner` may view or execute subscription-management actions that change billing state, including checkout, cancellation, and reactivation. Organization admins and all other roles are denied by the API regardless of subscription status.
+- Checkout requires an `Idempotency-Key` request header (8–128 characters). The key is unique within an organization and bound to the requested plan and billing cycle. Repeating a completed request with the same key returns the original response; reusing the key with different request data returns a conflict. A concurrent retry while the first request is still processing receives a retryable conflict response.
+- Checkout idempotency records are stored in `checkout_idempotency`; the schema is introduced by migration 0008. Apply that migration to each D1 environment before deploying the code that uses it.
+
+## Member quota concurrency
+
+- New invitations reserve capacity through one conditional `INSERT ... SELECT` statement that checks current members plus unexpired pending invitations against the organization's plan limit.
+- Invitation acceptance performs the membership insertion and invitation acceptance in a D1 batch, with the quota checked in the insertion statement. The count is organization-scoped. Duplicate membership insertion is ignored and repeated invitation acceptance does not create another membership.
+
 ## Expiration and access control
 
-Subscription expiration enforcement, the owner-only billing exception, and backend-wide locking of organization and public event data are separate implementation work. Do not infer that the full expired-subscription lock is completed solely because the Trial plan and entitlements are configured in migration 0007.
+The backend subscription middleware locks organization data after expiration while preserving the owner-only billing exception. Historical event and billing records are retained; renewal restores access.
 
 ## Safety and caveats
 
