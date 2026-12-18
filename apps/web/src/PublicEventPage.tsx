@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import QrCode from './QrCode';
 
 type PublicEvent = {
   id: string;
@@ -26,6 +27,7 @@ type Registration = {
   eventTitle: string;
 };
 type ApiFailure = { error?: { code?: string; message?: string } };
+type Ticket = { participantName: string; eventTitle: string; eventStartsAt: string; eventEndsAt: string; venue: string; status: string; checkedInAt: string | null; qrPayload: string };
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 
 async function publicApi<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -61,6 +63,7 @@ export default function PublicEventPage({ slug }: { slug: string }) {
   const [success, setSuccess] = useState<Registration | null>(null);
   const [reference, setReference] = useState('');
   const [lookupResult, setLookupResult] = useState<Registration | null>(null);
+  const [ticket, setTicket] = useState<Ticket | null>(null);
   const [form, setForm] = useState({
     fullName: '', email: '', contactNumber: '', affiliation: '', category: '', teamName: '',
   });
@@ -89,12 +92,18 @@ export default function PublicEventPage({ slug }: { slug: string }) {
 
   async function findRegistration(e: FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(''); setLookupResult(null);
+    setBusy(true); setError(''); setLookupResult(null); setTicket(null);
     try {
       const result = await publicApi<{ registration: Registration }>(
         `/api/v1/public/events/${encodeURIComponent(slug)}/registration/${encodeURIComponent(reference.trim())}`,
       );
       setLookupResult(result.registration);
+      if (result.registration.status === 'confirmed') {
+        const ticketResult = await publicApi<{ ticket: Ticket }>(
+          `/api/v1/public/events/${encodeURIComponent(slug)}/ticket/${encodeURIComponent(reference.trim())}`,
+        );
+        setTicket(ticketResult.ticket);
+      }
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -135,6 +144,15 @@ export default function PublicEventPage({ slug }: { slug: string }) {
             <aside className="public-card public-side-card"><span className="section-kicker">ALREADY REGISTERED?</span><h2>Find your registration</h2><p className="muted">Enter the reference number you received after registering.</p>
               <form onSubmit={findRegistration} className="public-form"><label>Registration reference<input required minLength={16} maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Paste your reference number" /></label><button className="button button-outline button-wide" disabled={busy}>{busy ? 'Searching…' : 'Look up registration'}</button></form>
               {lookupResult && <div className="lookup-result"><strong>{lookupResult.fullName}</strong><span>{lookupResult.eventTitle}</span><span>Status: {lookupResult.status === 'pending' ? 'Pending organizer review' : lookupResult.status === 'confirmed' ? 'Confirmed' : lookupResult.status === 'rejected' ? 'Rejected' : 'Waitlisted'}</span><small>Registered {formatDate(lookupResult.registeredAt)}</small></div>}
+              {ticket && <section className="public-card public-ticket-card">
+                <span className="section-kicker">YOUR EVENTPILOT TICKET</span><h3>{ticket.eventTitle}</h3>
+                <p>Show this QR code to the event organizer at check-in.</p>
+                <QrCode value={ticket.qrPayload} />
+                <p><strong>{ticket.participantName}</strong></p>
+                <small>{formatDate(ticket.eventStartsAt)} · {ticket.venue || 'Venue to be announced'}</small>
+                {ticket.status === 'checked_in' && <p className="alert alert-success">Already checked in{ticket.checkedInAt ? ` at ${formatDate(ticket.checkedInAt)}` : ''}.</p>}
+                <button className="button button-outline" type="button" onClick={() => window.print()}>Print ticket</button>
+              </section>}
             </aside>
           </div>}
         </> : <section className="public-card public-not-found"><span className="section-kicker">EVENT NOT AVAILABLE</span><h1>This event page is unavailable</h1><p>It may be unpublished, outside its registration period, or the link may be incorrect. Please contact the event organizer for assistance.</p><a className="button button-outline" href="/">Go to EventPilot</a></section>}
