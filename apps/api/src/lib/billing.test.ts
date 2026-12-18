@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { periodEnd, periodKey, publicPlan, subscriptionAllowsAccess, type PlanRow } from './billing';
+import { periodEnd, periodKey, publicPlan, subscriptionAllowsAccess, canManageBilling, type PlanRow } from './billing';
 
 describe('billing helpers', () => {
   it('uses calendar months for monthly periods', () => {
@@ -125,5 +125,14 @@ describe('subscription access policy', () => {
       expect(subscriptionAllowsAccess({ status, current_period_end: '2099-01-01T00:00:00.000Z' })).toBe(false);
     }
     expect(subscriptionAllowsAccess(null)).toBe(false);
+  });
+});
+
+describe('billing authorization policy', () => {
+  it('allows only the organization owner to manage billing', () => {
+    expect(canManageBilling('owner')).toBe(true);
+    for (const role of ['admin', 'event_manager', 'judge', 'member', 'participant', '', null, undefined]) {
+      expect(canManageBilling(role)).toBe(false);
+    }
   });
 });
