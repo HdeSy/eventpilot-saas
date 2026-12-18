@@ -97,18 +97,34 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
   const processingToken = crypto.randomUUID();
   const now = new Date();
   const nowIso = now.toISOString();
+  const claimExpiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
   await database.prepare(`INSERT OR IGNORE INTO checkout_idempotency
-    (organization_id, idempotency_key, request_fingerprint, processing_token, created_at)
-    VALUES (?, ?, ?, ?, ?)`)
-    .bind(organizationId, idempotencyKey, fingerprint, processingToken, nowIso).run();
+    (organization_id, idempotency_key, request_fingerprint, processing_token, created_at, processing_expires_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(organizationId, idempotencyKey, fingerprint, processingToken, nowIso, claimExpiresAt).run();
 
-  const claim = await database.prepare(`SELECT request_fingerprint, processing_token, response_json
+  let claim = await database.prepare(`SELECT request_fingerprint, processing_token, response_json, processing_expires_at
     FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=?`)
     .bind(organizationId, idempotencyKey)
-    .first<{ request_fingerprint: string; processing_token: string; response_json: string | null }>();
+    .first<{ request_fingerprint: string; processing_token: string; response_json: string | null; processing_expires_at: string | null }>();
   if (!claim) return c.json({ error: { code: 'CHECKOUT_CLAIM_FAILED', message: 'Checkout could not be reserved. Please retry.' } }, 503);
   if (claim.request_fingerprint !== fingerprint) {
     return c.json({ error: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'This idempotency key was already used for a different checkout request.' } }, 409);
+  }
+  if (claim.processing_token !== processingToken && !claim.response_json &&
+      claim.processing_expires_at && claim.processing_expires_at <= nowIso) {
+    // Recover a claim abandoned by a crashed worker. The conditional UPDATE makes
+    // lease takeover atomic so only one retry can become the new processor.
+    await database.prepare(`UPDATE checkout_idempotency
+      SET processing_token=?, created_at=?, processing_expires_at=?
+      WHERE organization_id=? AND idempotency_key=? AND request_fingerprint=?
+        AND response_json IS NULL AND processing_expires_at <= ?`)
+      .bind(processingToken, nowIso, claimExpiresAt, organizationId, idempotencyKey, fingerprint, nowIso).run();
+    claim = await database.prepare(`SELECT request_fingerprint, processing_token, response_json, processing_expires_at
+      FROM checkout_idempotency WHERE organization_id=? AND idempotency_key=?`)
+      .bind(organizationId, idempotencyKey)
+      .first<{ request_fingerprint: string; processing_token: string; response_json: string | null; processing_expires_at: string | null }>();
+    if (!claim) return c.json({ error: { code: 'CHECKOUT_CLAIM_FAILED', message: 'Checkout could not be reserved. Please retry.' } }, 503);
   }
   if (claim.processing_token !== processingToken) {
     if (claim.response_json) return c.json(JSON.parse(claim.response_json));
@@ -136,7 +152,7 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
         (id, organization_id, subscription_id, plan_code, billing_cycle, amount_php, status, reference_code, description, issued_at, paid_at)
         VALUES (?, ?, ?, ?, ?, ?, 'simulated_paid', ?, ?, ?, ?)`)
         .bind(invoiceId, organizationId, current.id, plan.code, parsed.data.billingCycle, amount, reference, description, nowIso, nowIso),
-      database.prepare(`UPDATE checkout_idempotency SET response_json=?, completed_at=?
+      database.prepare(`UPDATE checkout_idempotency SET response_json=?, completed_at=?, processing_expires_at=NULL
         WHERE organization_id=? AND idempotency_key=? AND processing_token=?`)
         .bind(JSON.stringify(responseBody), nowIso, organizationId, idempotencyKey, processingToken),
     ]);
