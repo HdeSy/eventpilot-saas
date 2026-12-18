@@ -73,8 +73,6 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
     return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may invite members.' } }, 403);
   }
 
-  const subscription = await effectiveSubscription(db, organizationId);
-
   const parsed = inviteSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
   const organization = await db.prepare('SELECT name FROM organizations WHERE id = ?')
