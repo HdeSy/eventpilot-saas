@@ -264,7 +264,7 @@ function DashboardApp() {
   }
 
   async function startCheckout(plan: Plan) {
-    if (!organizationId || !['owner', 'admin'].includes(selectedOrganization?.role ?? '')) return;
+    if (!organizationId || selectedOrganization?.role !== 'owner') return;
     if (!window.confirm(`Continue with the simulated ${billingCycle} ${plan.name} subscription? No real payment will be collected.`)) return;
     setBusy(true); setError(''); setNotice('');
     try {
