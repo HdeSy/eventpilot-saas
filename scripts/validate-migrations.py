@@ -15,8 +15,8 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 11:
-    fail(f"expected 11 numbered migrations, found {len(files)}")
+if len(files) != 12:
+    fail(f"expected 12 numbered migrations, found {len(files)}")
 
 for migration in files:
     if migration.name == "0007_trial_and_plan_entitlements.sql":
@@ -134,6 +134,7 @@ required_tables = {
     "request_rate_limits", "competitions", "competition_categories",
     "competition_criteria", "competition_judges", "competition_entries",
     "competition_scorecards", "competition_score_items", "competition_scoring_audit",
+    "event_attendance",
 }
 actual_tables = {row[0] for row in db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -141,6 +142,18 @@ actual_tables = {row[0] for row in db.execute(
 missing = sorted(required_tables - actual_tables)
 if missing:
     fail(f"missing tables: {', '.join(missing)}")
+
+attendance_columns = {row[1]: row for row in db.execute('PRAGMA table_info("event_attendance")')}
+for required_column in ("organization_id", "event_id", "registration_id", "checked_in_by", "checked_in_at"):
+    if required_column not in attendance_columns:
+        fail(f"event_attendance: missing required column {required_column}")
+if ("registration_id",) not in unique_index_columns("event_attendance"):
+    fail("event_attendance: registration_id must be unique to prevent duplicate check-ins")
+attendance_fks = db.execute('PRAGMA foreign_key_list("event_attendance")').fetchall()
+for target_table, source_column in (("organizations", "organization_id"), ("events", "event_id"),
+                                    ("event_registrations", "registration_id"), ("user", "checked_in_by")):
+    if not any(row[2] == target_table and row[3] == source_column for row in attendance_fks):
+        fail(f"event_attendance: missing foreign key {source_column} -> {target_table}")
 
 registration_columns = {row[1]: row for row in db.execute('PRAGMA table_info("event_registrations")')}
 if "status" not in registration_columns or registration_columns["status"][4] != "'pending'":
