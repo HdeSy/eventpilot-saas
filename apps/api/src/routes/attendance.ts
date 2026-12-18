@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
+import { effectiveSubscription, subscriptionAllowsAccess } from '../lib/billing';
 
 export const attendanceRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 type AttendanceContext = Context<{ Bindings: Bindings; Variables: Variables }>;
@@ -106,3 +107,41 @@ attendanceRoutes.post('/organizations/:organizationId/events/:eventId/attendance
 });
 
 export { hashReference };
+
+
+export const publicAttendanceRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+publicAttendanceRoutes.get('/:slug/ticket/:reference', async (c) => {
+  const reference = z.string().trim().min(16).max(80).safeParse(c.req.param('reference'));
+  if (!reference.success) return c.json({ error: { code: 'TICKET_NOT_FOUND', message: 'Ticket not found.' } }, 404);
+  const referenceHash = await hashReference(reference.data);
+  const registration = await database(c).prepare(`SELECT r.id, r.full_name, r.status, r.registered_at,
+      e.id AS event_id, e.title AS event_title, e.slug, e.organization_id, e.starts_at, e.ends_at, e.venue
+    FROM event_registrations r INNER JOIN events e ON e.id=r.event_id
+    WHERE e.slug=? AND e.status='published' AND r.reference_hash=?`)
+    .bind(c.req.param('slug'), referenceHash)
+    .first<Record<string, unknown>>();
+  if (!registration) return c.json({ error: { code: 'TICKET_NOT_FOUND', message: 'Ticket not found.' } }, 404);
+  const subscription = await effectiveSubscription(database(c), String(registration.organization_id));
+  if (!subscriptionAllowsAccess(subscription)) return c.json({ error: { code: 'TICKET_NOT_FOUND', message: 'Ticket not found.' } }, 404);
+  if (registration.status !== 'confirmed') {
+    return c.json({ error: { code: 'TICKET_NOT_CONFIRMED', message: 'Your registration must be confirmed before a ticket is available.' } }, 409);
+  }
+  const checkedIn = await database(c).prepare(
+    'SELECT checked_in_at FROM event_attendance WHERE registration_id=?',
+  ).bind(registration.id).first<{ checked_in_at: string }>();
+  return c.json({
+    ticket: {
+      participantName: registration.full_name,
+      eventTitle: registration.event_title,
+      eventStartsAt: registration.starts_at,
+      eventEndsAt: registration.ends_at,
+      venue: registration.venue,
+      status: checkedIn ? 'checked_in' : 'confirmed',
+      checkedInAt: checkedIn?.checked_in_at ?? null,
+      // The reference is a high-entropy bearer credential. It is returned only
+      // after confirmation; QR contents contain no participant personal data.
+      qrPayload: JSON.stringify({ v: 1, type: 'eventpilot-checkin', reference: reference.data }),
+    },
+  });
+});
