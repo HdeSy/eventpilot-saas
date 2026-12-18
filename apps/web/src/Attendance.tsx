@@ -59,6 +59,7 @@ export default function Attendance({ organizationId, events }: { organizationId:
     frameRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     setCameraActive(false);
   }, []);
   useEffect(() => () => stopCamera(), [stopCamera]);
@@ -93,17 +94,22 @@ export default function Attendance({ organizationId, events }: { organizationId:
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
+      const video = videoRef.current;
+      if (!video) throw new Error('Camera preview is not available.');
+      video.srcObject = stream;
+      await video.play();
       const detector = new DetectorConstructor({ formats: ['qr_code'] });
       scanningRef.current = true;
       setCameraActive(true);
       const scan = async () => {
         if (!scanningRef.current || !videoRef.current) return;
         try {
-          const found = await detector.detect(videoRef.current);
+          const video = videoRef.current;
+          if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+            frameRef.current = requestAnimationFrame(() => { void scan(); });
+            return;
+          }
+          const found = await detector.detect(video);
           if (found[0]?.rawValue) {
             scanningRef.current = false;
             stopCamera();
@@ -145,7 +151,9 @@ export default function Attendance({ organizationId, events }: { organizationId:
     </div>
     <div className="panel" style={{ marginTop: 18 }}>
       <h3>Scan participant ticket</h3>
-      {cameraActive && <video ref={videoRef} autoPlay muted playsInline style={{ width: '100%', maxWidth: 480, borderRadius: 12, background: '#111' }} />}
+      <video ref={videoRef} autoPlay muted playsInline aria-label="Live QR scanner camera preview"
+        style={{ display: cameraActive ? 'block' : 'none', width: '100%', maxWidth: 480, minHeight: cameraActive ? 220 : 0, objectFit: 'cover', borderRadius: 12, background: '#111' }} />
+      {cameraActive && <p className="form-hint">Point the camera at the participant's EventPilot QR ticket. Keep the code inside the frame.</p>}
       <div className="participant-tools">
         {!cameraActive ? <button className="button button-primary" disabled={!eventId || busy} onClick={() => void startCamera()}>Start camera scanner</button> : <button className="button button-outline" onClick={stopCamera}>Stop scanner</button>}
         <input aria-label="Ticket reference" placeholder="Paste or enter ticket reference" value={reference} onChange={(event) => setReference(event.target.value)} />
