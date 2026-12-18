@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Bindings, Variables } from '../index';
-import { effectiveSubscription, periodEnd, publicPlan, canManageBilling, type BillingCycle, type PlanRow } from '../lib/billing';
+import { effectiveSubscription, periodEnd, publicPlan, canManageBilling, checkoutClaimDisposition, type BillingCycle, type PlanRow } from '../lib/billing';
 
 type BillingContext = Context<{ Bindings: Bindings; Variables: Variables }>;
 export const planRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
@@ -108,11 +108,11 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
     .bind(organizationId, idempotencyKey)
     .first<{ request_fingerprint: string; processing_token: string; response_json: string | null; processing_expires_at: string | null }>();
   if (!claim) return c.json({ error: { code: 'CHECKOUT_CLAIM_FAILED', message: 'Checkout could not be reserved. Please retry.' } }, 503);
-  if (claim.request_fingerprint !== fingerprint) {
+  let disposition = checkoutClaimDisposition(claim, fingerprint, processingToken, nowIso);
+  if (disposition === 'conflict') {
     return c.json({ error: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'This idempotency key was already used for a different checkout request.' } }, 409);
   }
-  if (claim.processing_token !== processingToken && !claim.response_json &&
-      claim.processing_expires_at && claim.processing_expires_at <= nowIso) {
+  if (disposition === 'recover') {
     // Recover a claim abandoned by a crashed worker. The conditional UPDATE makes
     // lease takeover atomic so only one retry can become the new processor.
     await database.prepare(`UPDATE checkout_idempotency
@@ -126,8 +126,12 @@ billingRoutes.post('/:organizationId/checkout', async (c) => {
       .first<{ request_fingerprint: string; processing_token: string; response_json: string | null; processing_expires_at: string | null }>();
     if (!claim) return c.json({ error: { code: 'CHECKOUT_CLAIM_FAILED', message: 'Checkout could not be reserved. Please retry.' } }, 503);
   }
-  if (claim.processing_token !== processingToken) {
-    if (claim.response_json) return c.json(JSON.parse(claim.response_json));
+  disposition = checkoutClaimDisposition(claim, fingerprint, processingToken, nowIso);
+  if (disposition === 'conflict') {
+    return c.json({ error: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'This idempotency key was already used for a different checkout request.' } }, 409);
+  }
+  if (disposition === 'replay') return c.json(JSON.parse(claim.response_json!));
+  if (disposition !== 'owned') {
     return c.json({ error: { code: 'CHECKOUT_IN_PROGRESS', message: 'A checkout with this key is still processing. Retry with the same key shortly.' } }, 409);
   }
 
