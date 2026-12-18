@@ -15,8 +15,8 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 10:
-    fail(f"expected 10 numbered migrations, found {len(files)}")
+if len(files) != 11:
+    fail(f"expected 11 numbered migrations, found {len(files)}")
 
 for migration in files:
     if migration.name == "0007_trial_and_plan_entitlements.sql":

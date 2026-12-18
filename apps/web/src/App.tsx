@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import PublicEventPage from './PublicEventPage';
 import Competitions from './Competitions';
@@ -41,6 +41,7 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 function DashboardApp() {
+  const checkoutKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState('');
@@ -264,14 +265,19 @@ function DashboardApp() {
   }
 
   async function startCheckout(plan: Plan) {
-    if (!organizationId || !['owner', 'admin'].includes(selectedOrganization?.role ?? '')) return;
+    if (!organizationId || selectedOrganization?.role !== 'owner') return;
     if (!window.confirm(`Continue with the simulated ${billingCycle} ${plan.name} subscription? No real payment will be collected.`)) return;
     setBusy(true); setError(''); setNotice('');
     try {
+      const fingerprint = JSON.stringify({ planCode: plan.code, billingCycle });
+      if (!checkoutKeyRef.current || checkoutKeyRef.current.fingerprint !== fingerprint) {
+        checkoutKeyRef.current = { fingerprint, key: crypto.randomUUID() };
+      }
       const result = await api<{ message: string; invoice: { referenceCode: string; amountPhp: number } }>(
         `/api/v1/organizations/${organizationId}/checkout`,
-        { method: 'POST', body: JSON.stringify({ planCode: plan.code, billingCycle }) },
+        { method: 'POST', headers: { 'Idempotency-Key': checkoutKeyRef.current.key }, body: JSON.stringify({ planCode: plan.code, billingCycle }) },
       );
+      checkoutKeyRef.current = null;
       await loadBilling(organizationId);
       setNotice(`${result.message} Reference: ${result.invoice.referenceCode}.`);
     } catch (err) { setError((err as Error).message); }
@@ -423,7 +429,7 @@ function DashboardApp() {
                 {subscription?.current_period_end && <p className="form-hint">Current period ends: {dateLabel(subscription.current_period_end)}{subscription.cancel_at_period_end ? ' · Cancellation scheduled' : ''}</p>}
                 {usage ? Object.entries(usage.usage).filter(([key]) => key !== 'apiCallsToday').map(([key,item]) => <div className="usage-item" key={key}><div><span>{key === 'members' ? 'Team members' : key === 'registrations' ? 'Registrations this month' : 'Storage'}</span><strong>{item.used} / {item.limit < 0 ? 'Unlimited' : key === 'storageMb' ? `${item.limit} MB` : item.limit}</strong></div><div className="usage-track"><span style={{width:`${item.limit < 0 ? 0 : Math.min(100,item.used/Math.max(1,item.limit)*100)}%`}} /></div></div>) : <p className="muted">Usage data is not available yet.</p>}
                 <div className="plan-footnote">Payments are simulated for this academic project. No real payment is collected.</div>
-                {['owner','admin'].includes(selectedOrganization?.role ?? '') && <div className="subscription-actions">
+                {selectedOrganization?.role === 'owner' && <div className="subscription-actions">
                   {subscription?.status === 'active' && Number(subscription.cancel_at_period_end) === 1
                     ? <button className="button button-outline" disabled={busy} onClick={reactivateSubscription}>Reactivate subscription</button>
                     : (subscription?.status === 'active' || subscription?.status === 'trialing') && <button className="button button-outline danger-action" disabled={busy} onClick={cancelSubscription}>Cancel subscription</button>}
@@ -436,9 +442,9 @@ function DashboardApp() {
                 <div className="plan-cards">{availablePlans.map((plan) => <article className={`price-card ${plan.code === usage?.plan ? 'price-current' : ''}`} key={plan.code}>
                   <span className="plan-label">{plan.name}</span><strong>{money(billingCycle === 'annual' ? plan.annualPricePhp : plan.monthlyPricePhp)}<small> / {billingCycle === 'annual' ? 'year' : 'month'}</small></strong>
                   <p>{plan.maxMembers < 0 ? 'Unlimited' : plan.maxMembers} members · {plan.registrationsPerMonth < 0 ? 'Unlimited' : plan.registrationsPerMonth.toLocaleString('en-PH')} registrations/month</p>
-                  {plan.code === usage?.plan ? <span className="current-plan-tag">CURRENT PLAN</span> : plan.code === 'free' ? <span className="plan-footnote">Free fallback plan</span> : plan.code === 'trial' ? <span className="plan-footnote">14-day trial for new organizations</span> : <button className="button button-primary button-wide" disabled={busy || !['owner','admin'].includes(selectedOrganization?.role ?? '')} onClick={() => startCheckout(plan)}>{busy ? 'Please wait…' : `Choose ${plan.name}`}</button>}
+                  {plan.code === usage?.plan ? <span className="current-plan-tag">CURRENT PLAN</span> : plan.code === 'free' ? <span className="plan-footnote">Free fallback plan</span> : plan.code === 'trial' ? <span className="plan-footnote">14-day trial for new organizations</span> : <button className="button button-primary button-wide" disabled={busy || selectedOrganization?.role !== 'owner'} onClick={() => startCheckout(plan)}>{busy ? 'Please wait…' : `Choose ${plan.name}`}</button>}
                 </article>)}</div>
-                {!['owner','admin'].includes(selectedOrganization?.role ?? '') && <p className="form-hint">Only organization owners and administrators can change the subscription.</p>}
+                {selectedOrganization?.role !== 'owner' && <p className="form-hint">Only the organization owner can change the subscription.</p>}
               </section>
               <section className="panel plans-section"><div className="panel-heading"><div><span className="section-kicker">BILLING HISTORY</span><h2>Simulated invoices</h2><p className="muted">Records generated by test checkouts. These are not real payment receipts.</p></div></div>
                 {invoices.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Reference</th><th>Plan</th><th>Amount</th><th>Status</th><th>Issued</th></tr></thead><tbody>{invoices.map((invoice) => <tr key={invoice.id}><td><strong>{invoice.reference_code}</strong><small>{invoice.description}</small></td><td>{invoice.plan_code} · {invoice.billing_cycle}</td><td>{money(invoice.amount_php)}</td><td>{invoice.status}</td><td>{dateLabel(invoice.issued_at)}</td></tr>)}</tbody></table></div> : <p className="muted">No simulated invoices yet.</p>}

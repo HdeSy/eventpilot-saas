@@ -73,17 +73,6 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
     return c.json({ error: { code: 'FORBIDDEN', message: 'Only organization owners and admins may invite members.' } }, 403);
   }
 
-  const subscription = await effectiveSubscription(db, organizationId);
-  const memberLimit = Number(subscription?.max_members ?? 3);
-  const memberCount = await db.prepare('SELECT COUNT(*) AS total FROM organization_members WHERE organization_id=?')
-    .bind(organizationId).first<{ total: number }>();
-  const pendingCount = await db.prepare(`SELECT COUNT(*) AS total FROM organization_invitations
-    WHERE organization_id=? AND accepted_at IS NULL AND expires_at > ?`)
-    .bind(organizationId, new Date().toISOString()).first<{ total: number }>();
-  if (memberLimit !== -1 && Number(memberCount?.total ?? 0) + Number(pendingCount?.total ?? 0) >= memberLimit) {
-    return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its member limit. Upgrade the subscription to invite more members.' } }, 403);
-  }
-
   const parsed = inviteSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } }, 400);
   const organization = await db.prepare('SELECT name FROM organizations WHERE id = ?')
@@ -98,11 +87,21 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  await db.prepare(
+  const insertResult = await db.prepare(
     `INSERT INTO organization_invitations
      (id, organization_id, email, role, token_hash, invited_by, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(invitationId, organizationId, parsed.data.email.toLowerCase(), parsed.data.role, tokenHash, user.id, expiresAt, now.toISOString()).run();
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?
+     WHERE EXISTS (
+       SELECT 1 FROM organization_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id
+       WHERE s.organization_id=? AND (p.max_members=-1 OR
+         (SELECT COUNT(*) FROM organization_members WHERE organization_id=?) +
+         (SELECT COUNT(*) FROM organization_invitations WHERE organization_id=? AND accepted_at IS NULL AND expires_at > ?) < p.max_members)
+     )`,
+  ).bind(invitationId, organizationId, parsed.data.email.toLowerCase(), parsed.data.role, tokenHash, user.id, expiresAt, now.toISOString(),
+    organizationId, organizationId, organizationId, now.toISOString()).run();
+  if (!insertResult.meta.changes) {
+    return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its member limit. Upgrade the subscription to invite more members.' } }, 403);
+  }
 
   try {
     await sendOrganizationInvitationEmail(c.env, {
@@ -148,25 +147,33 @@ organizationRoutes.post('/invitations/accept', async (c) => {
     return c.json({ error: { code: 'SUBSCRIPTION_REQUIRED', message: 'This organization is not accepting new members while its subscription is inactive.' } }, 403);
   }
 
-  const existingMember = await db.prepare('SELECT id FROM organization_members WHERE organization_id=? AND user_id=?')
-    .bind(invitation.organization_id, user.id).first<{ id: string }>();
-  if (!existingMember) {
-    const subscription = await effectiveSubscription(db, invitation.organization_id);
-    const memberLimit = Number(subscription?.max_members ?? 3);
-    const memberCount = await db.prepare('SELECT COUNT(*) AS total FROM organization_members WHERE organization_id=?')
-      .bind(invitation.organization_id).first<{ total: number }>();
-    if (memberLimit !== -1 && Number(memberCount?.total ?? 0) >= memberLimit) {
-      return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'The organization has reached its member limit. Ask an organization admin to upgrade the subscription.' } }, 403);
-    }
-  }
-
   const now = new Date().toISOString();
   await db.batch([
-    db.prepare('INSERT OR IGNORE INTO organization_members (id, organization_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), invitation.organization_id, user.id, invitation.role, now),
-    db.prepare('UPDATE organization_invitations SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL')
-      .bind(now, invitation.id),
+    db.prepare(`INSERT OR IGNORE INTO organization_members (id, organization_id, user_id, role, created_at)
+      SELECT ?, i.organization_id, ?, i.role, ?
+      FROM organization_invitations i
+      JOIN organization_subscriptions s ON s.organization_id=i.organization_id
+      JOIN subscription_plans p ON p.id=s.plan_id
+      WHERE i.id=? AND i.accepted_at IS NULL
+        AND (p.max_members=-1 OR
+          (SELECT COUNT(*) FROM organization_members WHERE organization_id=i.organization_id) +
+          (SELECT COUNT(*) FROM organization_invitations WHERE organization_id=i.organization_id AND accepted_at IS NULL AND expires_at > ?) <= p.max_members)`)
+      .bind(crypto.randomUUID(), user.id, now, invitation.id, now),
+    db.prepare(`UPDATE organization_invitations SET accepted_at=?
+      WHERE id=? AND accepted_at IS NULL
+        AND EXISTS (SELECT 1 FROM organization_members WHERE organization_id=? AND user_id=?)`)
+      .bind(now, invitation.id, invitation.organization_id, user.id),
   ]);
+  const accepted = await db.prepare('SELECT accepted_at FROM organization_invitations WHERE id=?')
+    .bind(invitation.id).first<{ accepted_at: string | null }>();
+  const memberAfter = await db.prepare('SELECT id FROM organization_members WHERE organization_id=? AND user_id=?')
+    .bind(invitation.organization_id, user.id).first<{ id: string }>();
+  if (!memberAfter) {
+    return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'The organization has reached its member limit. Ask an organization owner to upgrade the subscription.' } }, 403);
+  }
+  if (!accepted?.accepted_at) {
+    return c.json({ error: { code: 'INVITATION_INVALID', message: 'This invitation has already been used.' } }, 409);
+  }
   return c.json({ accepted: true, organizationId: invitation.organization_id, role: invitation.role });
 });
 
