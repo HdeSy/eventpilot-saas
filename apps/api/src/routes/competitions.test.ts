@@ -5,7 +5,7 @@ import { competitionRoutes } from './competitions';
 
 type QueryCall = { sql: string; values: unknown[] };
 
-function createDatabase(options: { role?: string | null; judges?: Array<{ id: string; name: string; email: string }> } = {}) {
+function createDatabase(options: { role?: string | null; judges?: Array<{ id: string; name: string; email: string }>; scoringActivity?: boolean } = {}) {
   const calls: QueryCall[] = [];
   const database = {
     calls,
@@ -19,6 +19,7 @@ function createDatabase(options: { role?: string | null; judges?: Array<{ id: st
             return options.role ? { role: options.role } : null;
           }
           if (sql.includes('SELECT event_id FROM competitions')) return { event_id: 'event-1' };
+          if (sql.includes('SELECT COUNT(*) AS total FROM competition_scorecards')) return { total: options.scoringActivity ? 1 : 0 };
           if (sql.includes("role='judge'")) return null;
           return null;
         },
@@ -118,5 +119,21 @@ describe('competition judge management', () => {
 
     expect(response.status).toBe(404);
     expect(database.calls).toHaveLength(1);
+  });
+
+  it('prevents removing a judge after scoring has started so published ranking inputs cannot change', async () => {
+    const database = createDatabase({ role: 'owner', scoringActivity: true });
+
+    const response = await createApp().request(
+      '/api/v1/organizations/org-1/competitions/competition-1/judges/assignment-1',
+      { method: 'DELETE' },
+      { APP_ENV: 'test', DB: database as unknown as D1Database },
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'SCORING_ALREADY_STARTED' },
+    });
+    expect(database.calls.some((call) => call.sql.includes('DELETE FROM competition_judges'))).toBe(false);
   });
 });
