@@ -58,7 +58,7 @@ superAdminRoutes.get('/organizations', async (c) => {
   const bindings = [search, pattern, pattern, plan, plan, status, status];
   const [count, rows] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS total FROM organizations o LEFT JOIN organization_subscriptions s ON s.organization_id = o.id LEFT JOIN subscription_plans p ON p.id = s.plan_id WHERE ' + where).bind(...bindings).first<{ total: number }>(),
-    db.prepare('SELECT o.id, o.name, o.slug, o.created_at, COALESCE(p.code, \\'none\\') AS plan_code, COALESCE(s.status, \\'none\\') AS subscription_status, (SELECT COUNT(*) FROM organization_members m WHERE m.organization_id = o.id) AS member_count, (SELECT COUNT(*) FROM events e WHERE e.organization_id = o.id) AS event_count FROM organizations o LEFT JOIN organization_subscriptions s ON s.organization_id = o.id LEFT JOIN subscription_plans p ON p.id = s.plan_id WHERE ' + where + ' ORDER BY o.created_at DESC LIMIT ? OFFSET ?').bind(...bindings, limit, offset).all<Record<string, unknown>>(),
+    db.prepare(`SELECT o.id, o.name, o.slug, o.created_at, COALESCE(p.code, 'none') AS plan_code, COALESCE(s.status, 'none') AS subscription_status, (SELECT COUNT(*) FROM organization_members m WHERE m.organization_id = o.id) AS member_count, (SELECT COUNT(*) FROM events e WHERE e.organization_id = o.id) AS event_count FROM organizations o LEFT JOIN organization_subscriptions s ON s.organization_id = o.id LEFT JOIN subscription_plans p ON p.id = s.plan_id WHERE ${where} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`).bind(...bindings, limit, offset).all<Record<string, unknown>>(),
   ]);
   return c.json({
     organizations: rows.results.map((row) => ({
