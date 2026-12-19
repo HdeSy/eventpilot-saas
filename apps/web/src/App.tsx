@@ -5,6 +5,7 @@ import Competitions from './Competitions';
 import JudgePortal from './JudgePortal';
 import Members from './Members';
 import Attendance from './Attendance';
+import SuperAdminPage from './SuperAdminPage';
 
 type User = { id: string; name: string; email: string };
 type Organization = { id: string; name: string; slug: string; role?: string };
