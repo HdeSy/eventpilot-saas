@@ -78,7 +78,7 @@ export default function Members({ organizationId, currentRole }: { organizationI
     catch(err) { setError((err as Error).message); } finally { setBusy(false); }
   }
   if (!canManage) return <section className="panel"><span className="section-kicker">ORGANIZATION</span><h2>Members</h2><p className="muted">Only organization owners and administrators can view and manage the member directory.</p></section>;
-  return <section className="panel" id="members">
+  return <section className="panel" id="members" aria-busy={busy}>
     <div className="panel-heading"><div><span className="section-kicker">ORGANIZATION MANAGEMENT</span><h2>Members & invitations</h2><p className="muted">Invite teammates, assign their workspace role, and manage access to this organization.</p></div><span className="status-pill status-published">{members.length} members</span></div>
     {error && <div className="alert alert-error" role="alert">{error}<button onClick={()=>setError('')}>×</button></div>}
     {notice && <div className="alert alert-success" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
@@ -90,10 +90,10 @@ export default function Members({ organizationId, currentRole }: { organizationI
       </form>
       <p className="form-hint">EventPilot will email the invitation when delivery is configured. Otherwise, you can copy and share a secure link manually. The recipient can register or sign in using the invited email address. Links expire after 7 days.</p>
     </div>
-    <div className="plans-section"><div className="panel-heading"><div><span className="section-kicker">ACTIVE ACCESS</span><h3>Organization members</h3></div></div>
+    <div className="plans-section"><div className="panel-heading"><div><span className="section-kicker">ACTIVE ACCESS</span><h3>Organization members</h3><p className="muted">People who currently have access to this organization.</p></div></div>
       {members.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Member</th><th>Role</th><th>Joined</th><th>Actions</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td><strong>{m.name}</strong><small>{m.email}</small></td><td><span className="status-pill status-published">{m.role.replace('_',' ')}</span></td><td>{dateLabel(m.joinedAt)}</td><td>{m.role!=='owner' && m.userId!=='' && <button className="small-action danger-action" disabled={busy} onClick={()=>removeMember(m)}>Remove</button>}</td></tr>)}</tbody></table></div>:<p className="muted">No organization members found.</p>}
     </div>
-    <div className="plans-section"><div className="panel-heading"><div><span className="section-kicker">AWAITING ACCEPTANCE</span><h3>Pending invitations</h3></div><span className="status-pill">{invitations.length} pending</span></div>
+    <div className="plans-section"><div className="panel-heading"><div><span className="section-kicker">AWAITING ACCEPTANCE</span><h3>Pending invitations</h3><p className="muted">Invitees must accept using the email address the invitation was sent to.</p></div><span className="status-pill">{invitations.length} pending</span></div>
       {invitations.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Email</th><th>Role</th><th>Invited by</th><th>Expires</th><th>Actions</th></tr></thead><tbody>{invitations.map(i=><tr key={i.id}><td><strong>{i.email}</strong></td><td>{i.role.replace('_',' ')}</td><td>{i.invitedBy}</td><td>{dateLabel(i.expiresAt)}</td><td><div className="event-actions">{invitationLinks[i.id] && <button className="small-action" disabled={busy} onClick={()=>copyInvitationLink(i.id)}>Copy link</button>}<button className="small-action" disabled={busy} onClick={()=>resendInvitation(i)}>{invitationLinks[i.id]?'Renew link / resend':'Generate link / resend'}</button><button className="small-action danger-action" disabled={busy} onClick={()=>cancelInvitation(i)}>Cancel</button></div></td></tr>)}</tbody></table></div>:<p className="muted">There are no pending invitations.</p>}
     </div>
   </section>;
