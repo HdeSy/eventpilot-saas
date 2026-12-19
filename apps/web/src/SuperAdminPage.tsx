@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+type PlatformUser = { id: string; name: string; email: string; createdAt: number; organizationCount: number };
 type Organization = {
   id: string; name: string; slug: string; createdAt: string;
   planCode: string; subscriptionStatus: string; memberCount: number; eventCount: number;
@@ -16,6 +17,12 @@ export default function SuperAdminPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [total, setTotal] = useState(0);
+  const [users, setUsers] = useState<PlatformUser[]>([]);
+  const [userTotal, setUserTotal] = useState(0);
+  const [userSearch, setUserSearch] = useState('');
+  const [userOffset, setUserOffset] = useState(0);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState('');
   const [search, setSearch] = useState('');
   const [plan, setPlan] = useState('');
   const [status, setStatus] = useState('');
@@ -61,6 +68,19 @@ export default function SuperAdminPage() {
     return () => { active = false; };
   }, [search, plan, status, offset]);
 
+
+  useEffect(() => {
+    let active = true;
+    setUsersLoading(true);
+    const params = new URLSearchParams({ search: userSearch, limit: String(limit), offset: String(userOffset) });
+    fetch(API_BASE + '/api/v1/super-admin/users?' + params, { credentials: 'include' })
+      .then(async (response) => { const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error?.message ?? 'Request failed (' + response.status + ')'); return data; })
+      .then((data) => { if (!active) return; setUsers(data.users ?? []); setUserTotal(data.pagination?.total ?? 0); setUsersError(''); })
+      .catch((err: Error) => { if (active) setUsersError(err.message); })
+      .finally(() => { if (active) setUsersLoading(false); });
+    return () => { active = false; };
+  }, [userSearch, userOffset]);
+
   return <main className="main-area" style={{ minHeight: '100svh', maxWidth: 1180, margin: '0 auto' }}>
     <header className="main-header">
       <div className="header-copy"><p className="breadcrumb">EventPilot / Platform</p><h1>Super Admin</h1><p className="muted">Platform-wide operations and organization overview.</p></div>
@@ -102,6 +122,14 @@ export default function SuperAdminPage() {
           <span className="muted">Showing {total ? offset + 1 : 0}–{Math.min(offset + limit, total)} of {total}</span>
           <div style={{ display: 'flex', gap: 8 }}><button className="small-action" type="button" disabled={offset === 0 || directoryLoading} onClick={() => setOffset(Math.max(0, offset - limit))}>Previous</button><button className="small-action" type="button" disabled={offset + limit >= total || directoryLoading} onClick={() => setOffset(offset + limit)}>Next</button></div>
         </div>
+      </section>
+
+      <section className="panel" style={{ marginTop: 22 }}>
+        <div className="panel-heading"><div><span className="section-kicker">PLATFORM DIRECTORY</span><h2>Registered users</h2><p className="muted">Read-only account directory.</p></div><strong>{userTotal.toLocaleString('en-PH')} total</strong></div>
+        <label className="form-field" style={{ display: 'block', maxWidth: 420, margin: '16px 0' }}><span>Search users</span><input value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserOffset(0); }} placeholder="Name or email address" /></label>
+        {usersLoading && <p className="muted">Loading users…</p>}{usersError && <p role="alert" className="muted">{usersError}</p>}
+        {!usersLoading && !usersError && (users.length ? <div className="event-list">{users.map((user) => <article className="event-row" key={user.id} style={{ alignItems: 'center', flexWrap: 'wrap' }}><div className="event-info" style={{ minWidth: 180, flex: '1 1 220px' }}><strong>{user.name}</strong><span>{user.email}</span></div><span className="muted">{user.organizationCount} organization memberships</span><span className="muted">Joined {new Date(user.createdAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' })}</span></article>)}</div> : <p className="muted">No users match this search.</p>)}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginTop: 18 }}><span className="muted">Showing {userTotal ? userOffset + 1 : 0}–{Math.min(userOffset + limit, userTotal)} of {userTotal}</span><div style={{ display: 'flex', gap: 8 }}><button className="small-action" type="button" disabled={userOffset === 0 || usersLoading} onClick={() => setUserOffset(Math.max(0, userOffset - limit))}>Previous</button><button className="small-action" type="button" disabled={userOffset + limit >= userTotal || usersLoading} onClick={() => setUserOffset(userOffset + limit)}>Next</button></div></div>
       </section>
       <p className="app-footer">Data refreshed {new Date(overview.generatedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} · Platform data is read-only in this release.</p>
     </>}
