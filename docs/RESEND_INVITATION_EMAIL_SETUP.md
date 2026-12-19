@@ -1,6 +1,6 @@
 # EventPilot invitation email setup (TEST)
 
-EventPilot sends organization invitations through Resend. Invitation email delivery is performed by the TEST Worker; no email provider key is stored in source control.
+EventPilot supports both automatic invitation email through Resend and manual secure invitation links. Resend is optional: owners/admins can create an invitation and copy its link even when no email provider is configured. No email provider key is stored in source control.
 
 ## 1. Configure Resend
 
@@ -23,15 +23,20 @@ After setting the variables, deploy the TEST Worker again so it receives the new
 
 ## 3. Test the invitation flow
 
-1. Sign in to the TEST application as an organization owner or admin.
-2. Open Organization → Members.
-3. Invite an email address you can access and choose a role.
-4. Confirm that the recipient receives the EventPilot invitation email.
-5. Open the link. An existing user signs in; a new user chooses Create an account.
-6. Use the exact email address that received the invitation. After successful sign-in or registration, EventPilot accepts the invitation and adds the account to the organization.
-7. Confirm that the member appears in Members and, for a Judge role, in the Competition judge selector after refreshing that page.
+1. Sign in to the TEST application as an organization owner or admin and open Organization → Members.
+2. Create an invitation. If email is configured, EventPilot sends it automatically. If email is unavailable, the invitation remains active and the UI provides a **Copy link** action.
+3. Share the link only with the invited person. The link contains a one-time secret and expires after seven days. Creating a new link invalidates the previous link.
+4. The recipient opens the link. An existing user signs in; a new user chooses Create an account.
+5. The recipient must use the exact email address invited. After sign-in or registration, EventPilot accepts the invitation and adds the account to the organization.
+6. Confirm that the member appears in Members and, for a Judge role, in the Competition judge selector after refreshing that page.
 
-Pending invitations can be resent. Resending rotates the secure token, invalidating the previous email link, and extends the expiry by seven days. Cancelling an invitation invalidates its link.
+Pending invitations can be renewed to generate a new secure link and attempt email delivery again. Resending rotates the token, invalidating the previous link, and extends the expiry by seven days. Cancelling an invitation invalidates its link.
+
+## 4. Resend email provider setup (optional)
+
+
+
+The steps above configure automatic email delivery only. Manual invitation links continue to work without Resend.
 
 ## Delivery and security notes
 
