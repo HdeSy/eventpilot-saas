@@ -108,8 +108,9 @@ scoringRoutes.put('/organizations/:organizationId/competitions/:competitionId/en
   const criteria=await db(c).prepare('SELECT id,max_score,weight_percent FROM competition_criteria WHERE organization_id=? AND competition_id=?')
     .bind(organizationId,competitionId).all<{id:string;max_score:number;weight_percent:number}>();
   if(!criteria.results.length) return c.json({error:{code:'CRITERIA_REQUIRED',message:'Configure judging criteria before scoring.'}},409);
-  if(criteria.results.reduce((s,x)=>s+Number(x.weight_percent),0)<99.999)
-    return c.json({error:{code:'CRITERIA_WEIGHTS_INCOMPLETE',message:'Judging criteria weights must total 100% before scoring.'}},409);
+  const criteriaWeight = criteria.results.reduce((sum,x)=>sum+Number(x.weight_percent),0);
+  if(Math.abs(criteriaWeight-100)>0.0001)
+    return c.json({error:{code:'CRITERIA_WEIGHTS_INVALID',message:'Judging criteria weights must total exactly 100% before scoring.',weight:Number(criteriaWeight.toFixed(4))}},409);
   const byId=new Map(criteria.results.map(x=>[x.id,x]));
   if(parsed.data.scores.length!==criteria.results.length || new Set(parsed.data.scores.map(x=>x.criterionId)).size!==criteria.results.length)
     return c.json({error:{code:'SCORECARD_INCOMPLETE',message:'Provide exactly one score for every judging criterion.'}},400);
