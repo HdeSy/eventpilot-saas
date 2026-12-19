@@ -642,3 +642,69 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+
+/* Screen-level redesign: member management and attendance */
+.members-workspace,.attendance-workspace{display:grid;gap:24px;align-content:start}
+.members-workspace>.panel-heading,.attendance-workspace>.panel-heading{align-items:flex-start;gap:16px}
+.members-workspace>.panel-heading h2,.attendance-workspace>.panel-heading h2{letter-spacing:-.035em}
+.members-invite-card{padding:clamp(18px,2.4vw,28px);border:1px solid var(--border,#e2e8f0);border-radius:18px;background:linear-gradient(135deg,#f8fbff 0%,#f2f8f8 100%)}
+.members-card-intro{display:flex;align-items:flex-start;gap:14px;margin-bottom:20px}
+.members-card-icon,.attendance-scan-icon{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border-radius:14px;background:#e0f2f1;color:#087e78;font-size:24px;font-weight:700}
+.members-card-intro h3,.attendance-scanner-heading h3{margin:3px 0 4px}
+.members-card-intro p,.attendance-scanner-heading p{margin:0}
+.members-invite-form{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(180px,1fr) auto;align-items:end;gap:14px}
+.members-invite-form label{min-width:0}
+.members-invite-form .button{min-height:44px;white-space:nowrap}
+.members-invite-card>.form-hint{margin:14px 0 0;max-width:850px;line-height:1.55}
+.members-directory,.members-pending{padding-top:4px}
+.members-directory .panel-heading,.members-pending .panel-heading{margin-bottom:14px}
+.members-workspace .participant-table-wrap,.attendance-workspace .participant-table-wrap{border:1px solid var(--border,#e2e8f0);border-radius:14px;overflow:auto}
+.members-workspace .participant-table,.attendance-workspace .participant-table{margin:0}
+.members-workspace .participant-table th,.attendance-workspace .participant-table th{white-space:nowrap}
+.members-workspace .event-actions{display:flex;flex-wrap:wrap;gap:7px}
+.members-workspace .small-action{min-height:34px}
+.attendance-event-picker{display:flex;align-items:center;gap:12px;max-width:620px}
+.attendance-event-picker label{font-size:13px;font-weight:650;color:var(--text-muted,#64748b);white-space:nowrap}
+.attendance-event-picker select{min-width:0;flex:1}
+.attendance-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.attendance-metrics .metric-card{position:relative;overflow:hidden;min-height:112px;padding:20px;border:1px solid var(--border,#e2e8f0);border-radius:16px;background:#fff}
+.attendance-metrics .metric-card strong{display:block;margin-top:10px;font-size:clamp(26px,3vw,34px);letter-spacing:-.04em}
+.attendance-scanner-card{padding:clamp(18px,2.5vw,28px);border:1px solid var(--border,#e2e8f0);border-radius:18px;background:#fbfdff}
+.attendance-scanner-heading{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
+.attendance-scanner-card video{display:block;max-width:100%;aspect-ratio:16/9;min-height:220px!important;margin:0 auto 18px;border:1px solid #263447}
+.attendance-checkin-controls{display:grid;grid-template-columns:auto minmax(180px,1fr) auto;align-items:center;gap:10px}
+.attendance-checkin-controls input{min-width:0}
+.attendance-history-heading{margin-top:8px}
+.attendance-workspace .empty-events{padding:32px 18px;border:1px dashed var(--border,#cbd5e1);border-radius:14px;text-align:center;background:#fbfdff}
+.attendance-workspace .empty-events strong{display:block;margin-bottom:5px}
+@media(max-width:760px){
+ .members-invite-form{grid-template-columns:1fr}
+ .members-invite-form .button{width:100%}
+ .attendance-metrics{grid-template-columns:1fr 1fr}
+ .attendance-checkin-controls{grid-template-columns:1fr}
+ .attendance-checkin-controls .button{width:100%}
+ .members-workspace .participant-table-wrap,.attendance-workspace .participant-table-wrap{overflow:visible;border:0}
+ .members-workspace .participant-table,.attendance-workspace .participant-table{display:block;width:100%}
+ .members-workspace .participant-table thead,.attendance-workspace .participant-table thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+ .members-workspace .participant-table tbody,.attendance-workspace .participant-table tbody{display:grid;gap:12px}
+ .members-workspace .participant-table tr,.attendance-workspace .participant-table tr{display:grid;gap:0;padding:8px 14px;border:1px solid var(--border,#e2e8f0);border-radius:14px;background:#fff}
+ .members-workspace .participant-table td,.attendance-workspace .participant-table td{display:grid;grid-template-columns:minmax(86px,.7fr) minmax(0,1.3fr);align-items:start;gap:12px;padding:10px 2px;border:0;border-bottom:1px solid #edf1f5;text-align:right;overflow-wrap:anywhere}
+ .members-workspace .participant-table td:last-child,.attendance-workspace .participant-table td:last-child{border-bottom:0}
+ .members-workspace .participant-table td:before,.attendance-workspace .participant-table td:before{content:attr(data-label);font-size:11px;font-weight:700;letter-spacing:.045em;text-transform:uppercase;color:var(--text-muted,#64748b);text-align:left}
+ .members-workspace .participant-table td>strong,.members-workspace .participant-table td>span,.attendance-workspace .participant-table td>strong{justify-self:end}
+ .members-workspace .participant-table td small,.attendance-workspace .participant-table td small{grid-column:2;text-align:right}
+ .members-workspace .event-actions{justify-content:flex-end}
+ .attendance-event-picker{align-items:stretch;flex-direction:column;gap:7px}
+ .attendance-event-picker select{width:100%}
+ .attendance-scanner-card video{min-height:190px!important}
+}
+@media(max-width:420px){
+ .attendance-metrics{grid-template-columns:1fr}
+ .attendance-metrics .metric-card{min-height:88px}
+ .members-workspace .participant-table td,.attendance-workspace .participant-table td{grid-template-columns:1fr;gap:5px;text-align:left}
+ .members-workspace .participant-table td:before,.attendance-workspace .participant-table td:before{font-size:10px}
+ .members-workspace .participant-table td>strong,.members-workspace .participant-table td>span,.attendance-workspace .participant-table td>strong{justify-self:start}
+ .members-workspace .participant-table td small,.attendance-workspace .participant-table td small{grid-column:1;text-align:left}
+ .members-workspace .event-actions{justify-content:flex-start}
+}
