@@ -1030,3 +1030,83 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .main-area>.panel{padding:14px}
  .modal{padding:17px}
 }
+
+
+/* Event and participant management workspace refinement */
+#events-page,#participants{display:block;min-width:0}
+#events-page>.panel-heading,#participants>.panel-heading{align-items:center;padding-bottom:18px;border-bottom:1px solid #e9eff1}
+#events-page>.panel-heading h2,#participants>.panel-heading h2{font-size:1.3rem}
+#events-page>.panel-heading .muted,#participants>.panel-heading .muted{max-width:560px}
+#events-page>.event-list{gap:0}
+#events-page>.event-list .event-row{grid-template-columns:minmax(0,1fr) auto auto;gap:16px;padding:18px 2px}
+#events-page>.event-list .event-info{gap:6px}
+#events-page>.event-list .event-info strong{font-size:.82rem;color:#203f50}
+#events-page>.event-list .event-info span{font-size:.68rem}
+#events-page>.event-list .status-pill{justify-self:start}
+#events-page>.event-list .event-actions{justify-content:flex-end;min-width:100px}
+#events-page>.event-list .event-actions button{min-height:34px}
+#events-page>.muted{padding:26px 16px;border:1px dashed #dce7e9;border-radius:12px;background:#fbfdfd;text-align:center}
+#participants>.participant-summary{grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:18px 0}
+#participants>.participant-summary .metric-card{padding:15px 16px}
+#participants>.participant-summary .metric-card>span{color:#71838c;font-size:.66rem;font-weight:700}
+#participants>.participant-summary .metric-card>strong{margin:9px 0 0;font-size:1.55rem}
+.participant-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:19px 0 14px;padding:12px;border:1px solid #e4ecef;border-radius:12px;background:#f8fafb}
+.participant-tools input{flex:1;min-width:180px;max-width:520px;padding:11px 13px;border:1px solid #dce6e9;border-radius:9px;background:#fff;color:#254354;font:400 .75rem 'DM Sans',sans-serif}
+.participant-tools select{min-width:160px;padding:11px 12px;border:1px solid #dce6e9;border-radius:9px;background:#fff;color:#385563;font:600 .7rem 'DM Sans',sans-serif}
+.participant-tools input:focus,.participant-tools select:focus{outline:0;border-color:#65bcb0;box-shadow:0 0 0 3px rgba(8,127,120,.09)}
+.participant-table-wrap{width:100%;overflow-x:auto;border:1px solid #e5ecef;border-radius:12px;background:#fff;overscroll-behavior-x:contain}
+.participant-table{width:100%;min-width:760px;border-collapse:separate;border-spacing:0;text-align:left}
+.participant-table thead th{padding:12px 13px;border-bottom:1px solid #e4ecef;background:#f5f8f9;color:#71838c;font-size:.59rem;font-weight:900;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+.participant-table tbody td{padding:14px 13px;border-bottom:1px solid #edf1f3;color:#526a75;font-size:.67rem;vertical-align:middle}
+.participant-table tbody tr:last-child td{border-bottom:0}
+.participant-table tbody tr{transition:background .12s}
+.participant-table tbody tr:hover{background:#f8fbfb}
+.participant-table tbody td:first-child strong{display:block;color:#244657;font-size:.72rem}
+.participant-table tbody td small{display:block;margin-top:4px;color:#89999f;font-size:.6rem;overflow-wrap:anywhere}
+.participant-table tbody td .event-actions{gap:5px;min-width:160px}
+.participant-table tbody td .small-action{padding:7px 9px;font-size:.58rem}
+.participant-table .status-pill{display:inline-flex}
+#participants>.empty-events{margin-top:14px}
+#participants>.empty-events strong{font-size:.8rem}
+#participants>.empty-events p{font-size:.68rem}
+#events-page .status-pill,#participants .status-pill{letter-spacing:.01em}
+#events-page .event-actions .small-action,#participants .event-actions .small-action{white-space:nowrap}
+#participants .danger-action{border-color:#f1d9d9;background:#fff8f8;color:#b64c4c}
+#participants .danger-action:hover{border-color:#e9bcbc;background:#fff0f0}
+@media(max-width:900px){
+ #participants>.participant-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #events-page>.event-list .event-row{grid-template-columns:minmax(0,1fr) auto;gap:10px}
+ #events-page>.event-list .event-actions{grid-column:1/-1;justify-content:flex-start}
+}
+@media(max-width:620px){
+ #events-page>.panel-heading,#participants>.panel-heading{align-items:stretch}
+ #events-page>.panel-heading>.button{width:100%}
+ #events-page>.event-list .event-row{grid-template-columns:minmax(0,1fr);gap:9px;padding:16px 2px}
+ #events-page>.event-list .event-actions{grid-column:auto}
+ #events-page>.event-list .status-pill{justify-self:start}
+ .participant-tools{align-items:stretch;flex-direction:column;padding:10px}
+ .participant-tools input,.participant-tools select{width:100%;max-width:none;min-width:0}
+ #participants>.participant-summary{gap:8px}
+ #participants>.participant-summary .metric-card{padding:12px}
+ #participants>.participant-summary .metric-card>strong{font-size:1.35rem}
+ .participant-table-wrap{border:0;border-radius:0;overflow:visible;background:transparent}
+ .participant-table{min-width:0;display:block}
+ .participant-table thead{display:none}
+ .participant-table tbody{display:grid;gap:10px}
+ .participant-table tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:0;padding:12px;border:1px solid #e2eaed;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(24,55,70,.03)}
+ .participant-table tbody td{min-width:0;padding:8px 7px;border:0;font-size:.64rem;overflow-wrap:anywhere}
+ .participant-table tbody td:first-child{grid-column:1/-1;padding-bottom:10px;border-bottom:1px solid #edf1f3}
+ .participant-table tbody td:first-child strong{font-size:.78rem}
+ .participant-table tbody td:nth-child(2),.participant-table tbody td:nth-child(3){padding-top:10px}
+ .participant-table tbody td:nth-child(4){grid-column:1}
+ .participant-table tbody td:nth-child(5){grid-column:2;align-self:center}
+ .participant-table tbody td:last-child{grid-column:1/-1;padding-top:10px;border-top:1px solid #edf1f3}
+ .participant-table tbody td:last-child .event-actions{min-width:0;flex-wrap:wrap}
+ .participant-table tbody td:last-child .small-action{flex:1}
+}
+@media(max-width:380px){
+ #participants>.participant-summary .metric-card>span{font-size:.59rem}
+ #participants>.participant-summary .metric-card>strong{font-size:1.2rem}
+ .participant-table tbody tr{padding:9px}
+ .participant-table tbody td{padding:7px 5px}
+}
