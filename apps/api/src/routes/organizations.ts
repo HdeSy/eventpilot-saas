@@ -79,6 +79,20 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
     .bind(organizationId).first<{ name: string }>();
   if (!organization) return c.json({ error: { code: 'NOT_FOUND', message: 'Organization not found.' } }, 404);
 
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const existingMember = await db.prepare(`SELECT 1 AS found FROM organization_members m
+    INNER JOIN user u ON u.id=m.user_id WHERE m.organization_id=? AND lower(u.email)=?`)
+    .bind(organizationId, normalizedEmail).first<{ found: number }>();
+  if (existingMember) {
+    return c.json({ error: { code: 'ALREADY_MEMBER', message: 'This person is already a member of the organization.' } }, 409);
+  }
+  const pendingInvitation = await db.prepare(`SELECT id FROM organization_invitations
+    WHERE organization_id=? AND lower(email)=? AND accepted_at IS NULL AND expires_at > ?`)
+    .bind(organizationId, normalizedEmail, new Date().toISOString()).first<{ id: string }>();
+  if (pendingInvitation) {
+    return c.json({ error: { code: 'INVITATION_EXISTS', message: 'A pending invitation already exists for this email. Use the pending invitation actions instead.' } }, 409);
+  }
+
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
@@ -97,27 +111,31 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
          (SELECT COUNT(*) FROM organization_members WHERE organization_id=?) +
          (SELECT COUNT(*) FROM organization_invitations WHERE organization_id=? AND accepted_at IS NULL AND expires_at > ?) < p.max_members)
      )`,
-  ).bind(invitationId, organizationId, parsed.data.email.toLowerCase(), parsed.data.role, tokenHash, user.id, expiresAt, now.toISOString(),
+  ).bind(invitationId, organizationId, normalizedEmail, parsed.data.role, tokenHash, user.id, expiresAt, now.toISOString(),
     organizationId, organizationId, organizationId, now.toISOString()).run();
   if (!insertResult.meta.changes) {
     return c.json({ error: { code: 'PLAN_LIMIT_REACHED', message: 'This organization has reached its member limit. Upgrade the subscription to invite more members.' } }, 403);
   }
 
+  let emailSent = false;
+  let emailError: string | undefined;
   try {
     await sendOrganizationInvitationEmail(c.env, {
-      email: parsed.data.email.toLowerCase(), organizationName: organization.name,
+      email: normalizedEmail, organizationName: organization.name,
       role: parsed.data.role, token, expiresAt,
     });
+    emailSent = true;
   } catch (error) {
-    await db.prepare('DELETE FROM organization_invitations WHERE id = ? AND accepted_at IS NULL')
-      .bind(invitationId).run();
-    return c.json({ error: { code: 'INVITATION_EMAIL_FAILED', message: error instanceof Error ? error.message : 'Invitation email could not be sent.' } }, 502);
+    // Keep the invitation active: the owner/admin can copy and share the secure link manually.
+    emailError = error instanceof Error ? error.message : 'Email delivery is not configured.';
   }
 
+  c.header('Cache-Control', 'no-store, private');
   return c.json({
     invitation: {
       id: invitationId, organization: organization.name,
-      email: parsed.data.email.toLowerCase(), role: parsed.data.role, expiresAt, emailSent: true,
+      email: normalizedEmail, role: parsed.data.role, expiresAt, emailSent, token,
+      ...(emailError ? { emailError } : {}),
     },
   }, 201);
 });
@@ -258,19 +276,26 @@ organizationRoutes.post('/:organizationId/invitations/:invitationId/resend', asy
   const tokenHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  await db.prepare('UPDATE organization_invitations SET token_hash=?, expires_at=?, created_at=? WHERE id=? AND accepted_at IS NULL')
-    .bind(tokenHash, expiresAt, new Date().toISOString(), invitationId).run();
+  const rotated = await db.prepare('UPDATE organization_invitations SET token_hash=?, expires_at=?, created_at=? WHERE organization_id=? AND id=? AND accepted_at IS NULL')
+    .bind(tokenHash, expiresAt, new Date().toISOString(), organizationId, invitationId).run();
+  if (!rotated.meta.changes) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Pending invitation not found or already accepted.' } }, 404);
+  }
+
+  let emailSent = false;
+  let emailError: string | undefined;
   try {
     await sendOrganizationInvitationEmail(c.env, {
       email: invitation.email, organizationName: invitation.organizationName,
       role: invitation.role, token, expiresAt,
     });
+    emailSent = true;
   } catch (error) {
-    await db.prepare('UPDATE organization_invitations SET token_hash=?, expires_at=? WHERE id=? AND accepted_at IS NULL')
-      .bind(invitation.tokenHash, invitation.expiresAt, invitationId).run();
-    return c.json({ error: { code: 'INVITATION_EMAIL_FAILED', message: error instanceof Error ? error.message : 'Invitation email could not be sent.' } }, 502);
+    // The new token remains valid and is returned once so it can be shared manually.
+    emailError = error instanceof Error ? error.message : 'Email delivery is not configured.';
   }
-  return c.json({ resent: true, expiresAt });
+  c.header('Cache-Control', 'no-store, private');
+  return c.json({ resent: emailSent, emailSent, expiresAt, token, ...(emailError ? { emailError } : {}) });
 });
 
 organizationRoutes.delete('/:organizationId/invitations/:invitationId', async (c) => {
