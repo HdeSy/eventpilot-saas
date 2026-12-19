@@ -42,9 +42,19 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data;
 }
 
+async function hasPlatformAdminAccess(): Promise<boolean> {
+  try {
+    const response = await fetch(API_BASE + '/api/v1/super-admin/overview', { credentials: 'include' });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 function DashboardApp() {
   const checkoutKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -150,7 +160,12 @@ function DashboardApp() {
       if (!active) return;
       setUser(session.user);
       setPlans(planResult.plans);
-      if (session.user) await loadOrganizations();
+      if (session.user) {
+        const platformAdmin = await hasPlatformAdminAccess();
+        if (!active) return;
+        setIsPlatformAdmin(platformAdmin);
+        await loadOrganizations();
+      }
     }).catch((err: Error) => {
       if (active) setError(err.message);
     }).finally(() => { if (active) setLoading(false); });
@@ -197,6 +212,12 @@ function DashboardApp() {
         : { email: authForm.email, password: authForm.password };
       const result = await api<{ user: User }>(endpoint, { method: 'POST', body: JSON.stringify(payload) });
       setUser(result.user);
+      const platformAdmin = authMode === 'signin' && await hasPlatformAdminAccess();
+      setIsPlatformAdmin(platformAdmin);
+      if (platformAdmin) {
+        window.location.assign('/super-admin');
+        return;
+      }
       await loadOrganizations();
       setNotice(new URLSearchParams(window.location.search).has('invite')
         ? 'Your account is ready. EventPilot is accepting your organization invitation…'
@@ -389,7 +410,7 @@ function DashboardApp() {
       <main className="main-area">
         <header className="main-header">
           <div className="header-copy"><p className="breadcrumb">{selectedOrganization?.name ?? "Workspace"} <span>/</span> {activeSection.charAt(0).toUpperCase() + activeSection.slice(1)}</p><h1>Good day, {user.name.split(' ')[0]} <span>✦</span></h1><div className="header-subline"><p className="muted">Here’s what’s happening in your organization.</p>{selectedOrganization?.role && <span className="role-chip">{selectedOrganization.role.replace(/_/g, " ")}</span>}</div></div>
-          <div className="header-actions"><span className="date-chip">{new Date().toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })}</span><button className="button button-primary" onClick={() => setShowEventForm(true)}>＋ New event</button></div>
+          <div className="header-actions"><span className="date-chip">{new Date().toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })}</span>{isPlatformAdmin && <a className="small-action platform-admin-link" href="/super-admin">Open Super Admin ↗</a>}<button className="button button-primary" onClick={() => setShowEventForm(true)}>＋ New event</button></div>
         </header>
 
         {error && <div className="alert alert-error" role="alert">{error}<button onClick={() => setError('')}>×</button></div>}
