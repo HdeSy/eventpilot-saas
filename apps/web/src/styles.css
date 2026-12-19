@@ -1110,3 +1110,75 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .participant-table tbody tr{padding:9px}
  .participant-table tbody td{padding:7px 5px}
 }
+
+
+/* Subscription and billing workspace refinement */
+.main-area>.plan-panel#subscription{position:relative;overflow:hidden}
+.main-area>.plan-panel#subscription:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(90deg,#087f78,#53b7a7)}
+.main-area>.plan-panel#subscription>.section-kicker{display:inline-flex;margin-bottom:7px}
+.main-area>.plan-panel#subscription>h2{margin-bottom:5px;font-size:1.35rem}
+.main-area>.plan-panel#subscription>.muted{max-width:640px}
+.plan-name{display:flex;align-items:center;gap:13px;margin:20px 0;padding:16px;border:1px solid #e0ebed;border-radius:13px;background:linear-gradient(120deg,#f5faf9,#fbfdfd)}
+.plan-name .plan-symbol{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:#e1f2ef;color:#087f78;font-size:1.3rem}
+.plan-name>div{display:grid;gap:4px;min-width:0}
+.plan-name strong{color:#21485a;font-size:.95rem}
+.plan-name small{color:#71858d;font-size:.66rem}
+#subscription>.form-hint{margin:8px 0;padding:10px 12px;border-left:3px solid #62b6a9;border-radius:0 8px 8px 0;background:#f3faf8;color:#466b70;font-size:.68rem}
+#subscription .usage-item{margin:15px 0}
+#subscription .usage-item>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;color:#607780;font-size:.68rem}
+#subscription .usage-item>div:first-child strong{color:#284c5b;font-size:.68rem;font-variant-numeric:tabular-nums}
+#subscription .usage-track{height:8px;overflow:hidden;border-radius:99px;background:#eaf0f1}
+#subscription .usage-track>span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#087f78,#62b9a9);transition:width .2s ease}
+#subscription .plan-footnote{margin-top:17px;padding:11px 13px;border:1px solid #e6edef;border-radius:9px;background:#f8fafb;color:#7a8b91;font-size:.63rem;line-height:1.55}
+.subscription-actions{display:flex;justify-content:flex-end;margin-top:16px;padding-top:14px;border-top:1px solid #edf1f2}
+.subscription-actions .button{min-height:38px}
+.plans-section{min-width:0}
+.plans-section>.panel-heading{align-items:center;gap:16px}
+.plans-section>.panel-heading>div{min-width:0}
+.plans-section>.panel-heading>select{min-width:130px;min-height:40px;padding:9px 12px;border:1px solid #dce6e9;border-radius:9px;background:#fff;color:#385563;font:600 .7rem 'DM Sans',sans-serif}
+.plan-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+.price-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:20px;border:1px solid #e2eaed;border-radius:14px;background:#fff;box-shadow:0 3px 12px rgba(27,57,70,.035);transition:border-color .15s,box-shadow .15s,transform .15s}
+.price-card:hover{border-color:#b8d9d4;box-shadow:0 8px 22px rgba(27,57,70,.07);transform:translateY(-2px)}
+.price-card.price-current{border:1.5px solid #62b6a9;background:linear-gradient(160deg,#f5fbf9,#fff 65%)}
+.price-card .plan-label{color:#55717b;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.price-card>strong{margin:13px 0 10px;color:#173f50;font-size:1.65rem;letter-spacing:-.04em;overflow-wrap:anywhere}
+.price-card>strong small{color:#7b8e95;font-size:.64rem;font-weight:600;letter-spacing:0}
+.price-card>p{min-height:42px;margin:0 0 17px;color:#71838b;font-size:.67rem;line-height:1.6}
+.price-card>.button{width:100%;margin-top:auto;min-height:40px}
+.price-card>.current-plan-tag{display:inline-flex;margin-top:auto;padding:7px 10px;border-radius:7px;background:#e2f3ef;color:#08766e;font-size:.59rem;font-weight:900;letter-spacing:.07em}
+.price-card>.plan-footnote{margin-top:auto;padding:7px 0 0;border:0;background:transparent}
+.plans-section>.participant-table-wrap{margin-top:15px}
+.plans-section>.muted{padding:16px 0;color:#7b8b91;font-size:.7rem}
+.plans-section .participant-table{min-width:560px}
+.plans-section .participant-table tbody td{font-variant-numeric:tabular-nums}
+.plans-section .participant-table tbody td:first-child strong{overflow-wrap:anywhere}
+.plans-section .participant-table tbody td:nth-child(3){color:#244b5b;font-weight:800}
+.plans-section .participant-table tbody td:nth-child(4){font-weight:700;text-transform:capitalize}
+@media(max-width:980px){
+ .plan-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .price-card:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(max-width:680px){
+ .main-area>.plan-panel#subscription,.plans-section{padding:16px}
+ .plan-name{margin:16px 0;padding:13px}
+ .plans-section>.panel-heading{align-items:stretch;flex-direction:column}
+ .plans-section>.panel-heading>select{width:100%}
+ .plan-cards{grid-template-columns:1fr;gap:11px;margin-top:14px}
+ .price-card,.price-card:last-child:nth-child(odd){grid-column:auto;padding:17px}
+ .price-card>p{min-height:0}
+ .price-card>strong{font-size:1.5rem}
+ .subscription-actions{justify-content:stretch}
+ .subscription-actions .button{width:100%}
+ .plans-section .participant-table-wrap{overflow-x:auto}
+ .plans-section .participant-table{display:table;min-width:560px}
+ .plans-section .participant-table thead{display:table-header-group}
+ .plans-section .participant-table tbody{display:table-row-group}
+ .plans-section .participant-table tbody tr{display:table-row;padding:0;border:0;box-shadow:none}
+ .plans-section .participant-table tbody td{display:table-cell;padding:11px 9px;border-bottom:1px solid #edf1f3}
+ .plans-section .participant-table tbody td:first-child{border-bottom:1px solid #edf1f3}
+}
+@media(max-width:380px){
+ .main-area>.plan-panel#subscription,.plans-section{padding:13px}
+ .price-card{padding:14px}
+ .plan-name .plan-symbol{width:36px;height:36px;flex-basis:36px}
+}
