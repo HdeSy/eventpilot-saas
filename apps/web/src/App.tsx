@@ -5,6 +5,7 @@ import Competitions from './Competitions';
 import JudgePortal from './JudgePortal';
 import Members from './Members';
 import Attendance from './Attendance';
+import SuperAdminPage from './SuperAdminPage';
 
 type User = { id: string; name: string; email: string };
 type Organization = { id: string; name: string; slug: string; role?: string };
@@ -495,5 +496,6 @@ function DashboardApp() {
 export default function App() {
   const pathSegments = window.location.pathname.split('/').filter(Boolean);
   if (pathSegments[0] === 'events' && pathSegments[1]) return <PublicEventPage slug={decodeURIComponent(pathSegments[1])} />;
+  if (pathSegments[0] === 'super-admin') return <SuperAdminPage />;
   return <DashboardApp />;
 }

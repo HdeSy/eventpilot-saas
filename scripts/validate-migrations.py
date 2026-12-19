@@ -15,8 +15,8 @@ db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
 
 files = sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-if len(files) != 12:
-    fail(f"expected 12 numbered migrations, found {len(files)}")
+if len(files) != 13:
+    fail(f"expected 13 numbered migrations, found {len(files)}")
 
 for migration in files:
     if migration.name == "0007_trial_and_plan_entitlements.sql":
@@ -134,7 +134,7 @@ required_tables = {
     "request_rate_limits", "competitions", "competition_categories",
     "competition_criteria", "competition_judges", "competition_entries",
     "competition_scorecards", "competition_score_items", "competition_scoring_audit",
-    "event_attendance",
+    "event_attendance", "platform_admins",
 }
 actual_tables = {row[0] for row in db.execute(
     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -142,6 +142,13 @@ actual_tables = {row[0] for row in db.execute(
 missing = sorted(required_tables - actual_tables)
 if missing:
     fail(f"missing tables: {', '.join(missing)}")
+
+platform_admin_columns = {row[1]: row for row in db.execute('PRAGMA table_info("platform_admins")')}
+if not {"user_id", "granted_at", "granted_by", "note"}.issubset(platform_admin_columns):
+    fail("platform_admins: missing expected grant/audit columns")
+platform_admin_fks = db.execute('PRAGMA foreign_key_list("platform_admins")').fetchall()
+if not any(row[2] == "user" and row[3] == "user_id" and row[4] == "id" and row[6].upper() == "CASCADE" for row in platform_admin_fks):
+    fail("platform_admins: user_id must reference user.id with cascading delete")
 
 attendance_columns = {row[1]: row for row in db.execute('PRAGMA table_info("event_attendance")')}
 for required_column in ("organization_id", "event_id", "registration_id", "checked_in_by", "checked_in_at"):
@@ -221,6 +228,6 @@ if foreign_key_errors:
 print(
     f"Validated {len(files)} migrations, all {sum(map(len, expected_columns.values()))} "
     f"Better Auth D1 columns, required indexes and cascading foreign keys, "
-    f"{len(required_tables)} application tables, 4 plans, configured prices and entitlements, "
+    f"{len(required_tables)} application tables, explicit platform admin grants, 4 plans, configured prices and entitlements, "
     f"and preserved legacy subscription/invoice records."
 )
