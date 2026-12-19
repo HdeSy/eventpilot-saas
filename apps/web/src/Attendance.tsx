@@ -135,26 +135,27 @@ export default function Attendance({ organizationId, events }: { organizationId:
     URL.revokeObjectURL(url);
   };
 
-  return <section className="panel" id="attendance-page">
+  return <section className="panel attendance-workspace" id="attendance-page">
     <div className="panel-heading"><div><span className="section-kicker">QR ATTENDANCE</span><h2>Event check-in</h2><p className="muted">Scan a confirmed participant's EventPilot ticket or enter its reference.</p></div>
       <button className="button button-outline" onClick={() => loadAttendance().catch((err) => setError((err as Error).message))}>Refresh</button>
     </div>
-    <div className="participant-tools">
-      <select aria-label="Select event for attendance" value={eventId} onChange={(event) => setEventId(event.target.value)}>
+    <div className="participant-tools attendance-event-picker">
+      <label htmlFor="attendance-event-select">Choose event</label>
+      <select id="attendance-event-select" aria-label="Select event for attendance" value={eventId} onChange={(event) => setEventId(event.target.value)}>
         <option value="">Select event</option>{events.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}
       </select>
     </div>
-    <div className="metric-grid">
+    <div className="metric-grid attendance-metrics">
       <article className="metric-card"><span>Confirmed participants</span><strong>{summary.confirmed}</strong></article>
       <article className="metric-card"><span>Checked in</span><strong>{summary.checkedIn}</strong></article>
       <article className="metric-card"><span>Not yet checked in</span><strong>{Math.max(0, summary.confirmed - summary.checkedIn)}</strong></article>
     </div>
-    <div className="panel" style={{ marginTop: 18 }}>
-      <h3>Scan participant ticket</h3>
+    <div className="panel attendance-scanner-card" style={{ marginTop: 18 }}>
+      <div className="attendance-scanner-heading"><span className="attendance-scan-icon" aria-hidden="true">▦</span><div><span className="section-kicker">QUICK CHECK-IN</span><h3>Scan participant ticket</h3><p className="muted">Use the camera or enter the ticket reference manually.</p></div></div>
       <video ref={videoRef} autoPlay muted playsInline aria-label="Live QR scanner camera preview"
         style={{ display: cameraActive ? 'block' : 'none', width: '100%', maxWidth: 480, minHeight: cameraActive ? 220 : 0, objectFit: 'cover', borderRadius: 12, background: '#111' }} />
       {cameraActive && <p className="form-hint">Point the camera at the participant's EventPilot QR ticket. Keep the code inside the frame.</p>}
-      <div className="participant-tools">
+      <div className="participant-tools attendance-checkin-controls">
         {!cameraActive ? <button className="button button-primary" disabled={!eventId || busy} onClick={() => void startCamera()}>Start camera scanner</button> : <button className="button button-outline" onClick={stopCamera}>Stop scanner</button>}
         <input aria-label="Ticket reference" placeholder="Paste or enter ticket reference" value={reference} onChange={(event) => setReference(event.target.value)} />
         <button className="button button-primary" disabled={!eventId || busy || !reference.trim()} onClick={() => void checkIn(reference)}>{busy ? 'Checking in…' : 'Check in'}</button>
@@ -162,11 +163,11 @@ export default function Attendance({ organizationId, events }: { organizationId:
       {message && <p className="alert alert-success">{message}</p>}
       {error && <p className="alert alert-error">{error}</p>}
     </div>
-    <div className="panel-heading"><div><h3>Attendance history</h3><p className="muted">Each confirmed registration can be checked in once.</p></div>
+    <div className="panel-heading attendance-history-heading"><div><span className="section-kicker">CHECK-IN LOG</span><h3>Attendance history</h3><p className="muted">Each confirmed registration can be checked in once.</p></div>
       <button className="button button-outline" disabled={!rows.length} onClick={exportCsv}>Export CSV</button>
     </div>
     {rows.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Participant</th><th>Category / Team</th><th>Checked in</th><th>Recorded by</th></tr></thead><tbody>
-      {rows.map((row) => <tr key={row.id}><td><strong>{row.fullName}</strong><small>{row.email}</small></td><td>{row.category || '—'}<small>{row.teamName || '—'}</small></td><td>{new Date(row.checkedInAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</td><td>{row.checkedInBy ?? '—'}</td></tr>)}
+      {rows.map((row) => <tr key={row.id}><td data-label="Participant"><strong>{row.fullName}</strong><small>{row.email}</small></td><td data-label="Category / Team">{row.category || '—'}<small>{row.teamName || '—'}</small></td><td data-label="Checked in">{new Date(row.checkedInAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</td><td data-label="Recorded by">{row.checkedInBy ?? '—'}</td></tr>)}
     </tbody></table></div> : <div className="empty-events"><strong>No check-ins yet</strong><p>Attendance will appear here after a confirmed participant is checked in.</p></div>}
   </section>;
 }
