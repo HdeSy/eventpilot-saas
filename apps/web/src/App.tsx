@@ -496,5 +496,6 @@ function DashboardApp() {
 export default function App() {
   const pathSegments = window.location.pathname.split('/').filter(Boolean);
   if (pathSegments[0] === 'events' && pathSegments[1]) return <PublicEventPage slug={decodeURIComponent(pathSegments[1])} />;
+  if (pathSegments[0] === 'super-admin') return <SuperAdminPage />;
   return <DashboardApp />;
 }
