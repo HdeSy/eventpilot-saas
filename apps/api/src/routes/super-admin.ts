@@ -1,9 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { Bindings, Variables } from '../index';
 
 export const superAdminRoutes = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-async function requirePlatformAdmin(c: Parameters<Parameters<typeof superAdminRoutes.get>[1]>[0]) {
+async function requirePlatformAdmin(c: Context<{ Bindings: Bindings; Variables: Variables }>) {
   const db = c.env.DB;
   if (!db) return false;
   const grant = await db.prepare('SELECT 1 AS allowed FROM platform_admins WHERE user_id = ?')
