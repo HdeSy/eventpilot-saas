@@ -130,6 +130,7 @@ organizationRoutes.post('/:organizationId/invitations', async (c) => {
     emailError = error instanceof Error ? error.message : 'Email delivery is not configured.';
   }
 
+  c.header('Cache-Control', 'no-store, private');
   return c.json({
     invitation: {
       id: invitationId, organization: organization.name,
@@ -293,6 +294,7 @@ organizationRoutes.post('/:organizationId/invitations/:invitationId/resend', asy
     // The new token remains valid and is returned once so it can be shared manually.
     emailError = error instanceof Error ? error.message : 'Email delivery is not configured.';
   }
+  c.header('Cache-Control', 'no-store, private');
   return c.json({ resent: emailSent, emailSent, expiresAt, token, ...(emailError ? { emailError } : {}) });
 });
 
