@@ -387,7 +387,7 @@ function DashboardApp() {
 
       <main className="main-area">
         <header className="main-header">
-          <div><p className="breadcrumb">Workspace <span>/</span> {activeSection.charAt(0).toUpperCase() + activeSection.slice(1)}</p><h1>Good day, {user.name.split(' ')[0]} <span>✦</span></h1><p className="muted">Here’s what’s happening in your organization.</p></div>
+          <div className="header-copy"><p className="breadcrumb">{selectedOrganization?.name ?? "Workspace"} <span>/</span> {activeSection.charAt(0).toUpperCase() + activeSection.slice(1)}</p><h1>Good day, {user.name.split(' ')[0]} <span>✦</span></h1><div className="header-subline"><p className="muted">Here’s what’s happening in your organization.</p>{selectedOrganization?.role && <span className="role-chip">{selectedOrganization.role.replace(/_/g, " ")}</span>}</div></div>
           <div className="header-actions"><span className="date-chip">{new Date().toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })}</span><button className="button button-primary" onClick={() => setShowEventForm(true)}>＋ New event</button></div>
         </header>
 

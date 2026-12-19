@@ -197,3 +197,93 @@
 .results-readiness{line-height:1.5}
 @media(max-width:900px){.judge-layout{grid-template-columns:1fr}.judge-assignment-panel{position:static}.judge-assignment-list{grid-template-columns:repeat(2,minmax(0,1fr))}.judge-sidebar-note{display:none}}
 @media(max-width:640px){.judge-hero{padding:21px}.judge-hero-mark{width:48px;height:48px;border-radius:14px}.judge-assignment-list{grid-template-columns:1fr}.judge-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.judge-entry-grid{grid-template-columns:1fr}.judge-criterion-inputs{grid-template-columns:1fr;margin-left:0}.judge-scorecard-actions{align-items:flex-start;flex-direction:column}.judge-scorecard-actions>div{width:100%}.judge-scorecard-actions .button{flex:1}.judge-competition-heading,.judge-scorecard-heading{flex-direction:column}.judge-scorecard-meta{gap:7px 12px}}
+
+
+/* EventPilot UI foundation — dashboard and shared workspace polish */
+:root{--ink:#172b3b;--muted:#718291;--line:#e5ecef;--teal:#0e8f86;--teal-dark:#08766f;--navy:#122a3a;--paper:#fff}
+body{background:#f3f6f8}
+.app-layout{min-height:100vh;background:#f3f6f8}
+.sidebar{background:linear-gradient(180deg,#fff 0%,#fbfdfd 100%);box-shadow:8px 0 30px rgba(20,49,63,.025);padding-top:25px}
+.sidebar>.brand{padding-bottom:29px}
+.brand-mark{box-shadow:0 5px 13px rgba(14,143,134,.15)}
+.workspace-select{background:#f8fbfb;border-color:#e6edef;transition:border-color .18s,box-shadow .18s}
+.workspace-select:focus-within{border-color:#83cfc5;box-shadow:0 0 0 3px rgba(14,143,134,.09)}
+.workspace-switcher{width:100%;min-width:0;border:0;background:transparent;color:var(--ink);font-size:.74rem;font-weight:700;outline:none}
+.side-nav{gap:5px;margin-top:25px}
+.nav-caption{font-size:.61rem;color:#9aa8b1}
+.nav-link{min-height:40px;border:1px solid transparent;transition:background .16s,color .16s,border-color .16s}
+.nav-link:hover{background:#f3f8f7;color:#087a71}
+.nav-link.active{background:#e8f6f3;border-color:#d8efea;color:#087a71;font-weight:800}
+.nav-link>span{font-size:1.03rem}
+.help-card{background:linear-gradient(145deg,#eff9f6,#f7fbfa);border-color:#dcefeb}
+.profile-row{border-color:#e9eef0}
+.main-area{padding-top:34px;padding-bottom:28px}
+.main-header{align-items:flex-end;padding-bottom:23px;border-bottom:1px solid #e7edef;margin-bottom:24px}
+.header-copy{min-width:0}
+.breadcrumb{font-weight:700;letter-spacing:.015em;color:#83929d}
+.main-header h1{font-size:clamp(1.65rem,2.7vw,2.2rem);line-height:1.15}
+.header-subline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.header-subline .muted{font-size:.8rem}
+.role-chip{display:inline-flex;align-items:center;padding:5px 9px;border-radius:20px;background:#e9f4f2;color:#16786f;font-size:.62rem;font-weight:800;text-transform:capitalize;letter-spacing:.02em}
+.header-actions{flex-wrap:wrap}
+.date-chip{background:#fff;border-color:#e5ecef;font-weight:600}
+.metric-grid{gap:13px}
+.metric-card,.panel{border-radius:14px;border-color:#e6edef;box-shadow:0 7px 24px rgba(22,48,60,.035)}
+.metric-card{position:relative;overflow:hidden;padding:18px 19px;min-height:132px;transition:transform .18s ease,box-shadow .18s ease}
+.metric-card:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(22,48,60,.07)}
+.metric-card>strong{font-size:1.8rem;color:#193748}
+.metric-card>small{font-size:.69rem}
+.panel{padding:23px}
+.panel-heading{margin-bottom:5px}
+.panel-heading h2,.plan-panel h2{font-size:1.18rem}
+.event-row{padding:14px 0;border-color:#edf1f2}
+.event-date{border:1px solid #e2f0ed;background:#f0f8f6}
+.event-info strong{font-size:.82rem;color:#213d4d}
+.status-pill{letter-spacing:.01em}
+.button{border-radius:9px;transition:background .16s ease,border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+.button:focus-visible,.nav-link:focus-visible,.small-action:focus-visible,.icon-button:focus-visible,.text-button:focus-visible{outline:3px solid rgba(14,143,134,.28);outline-offset:2px}
+.button-primary{box-shadow:0 5px 13px rgba(14,143,134,.16)}
+.button-primary:hover{box-shadow:0 7px 16px rgba(14,143,134,.22)}
+.button-outline:hover{border-color:#9bcfc7;background:#f7fbfa;color:#08766f}
+input,select,textarea{accent-color:var(--teal)}
+.alert{border-radius:10px;box-shadow:0 5px 16px rgba(22,48,60,.04)}
+.participant-tools input,.participant-tools select{border-radius:9px;border-color:#dfe8eb}
+.participant-table-wrap{border:1px solid #e9eff1;border-radius:10px}
+.participant-table th{background:#f7fafb}
+.app-footer{padding-top:20px;margin-top:25px;border-top:1px solid #e6edef;color:#93a0a8}
+.modal{border-radius:16px;box-shadow:0 24px 80px rgba(12,35,47,.2)}
+.modal input:focus,.modal select:focus,.modal textarea:focus{border-color:#56bdb1;box-shadow:0 0 0 3px rgba(14,143,134,.1)}
+@media(max-width:1100px){.main-area{padding-top:28px}.panel{padding:20px}}
+@media(max-width:720px){
+ .sidebar{padding:13px 16px 10px;background:#fff;border-bottom:1px solid #e5ecef;box-shadow:0 4px 18px rgba(20,49,63,.035)}
+ .sidebar>.brand{padding:0 5px 11px}
+ .workspace-label{display:none}
+ .workspace-select{display:flex;margin:0 0 8px;padding:7px 9px}
+ .workspace-switcher{font-size:.75rem}
+ .side-nav{display:flex;gap:5px;overflow-x:auto;margin:7px -2px 0;padding:2px 2px 7px;scrollbar-width:thin}
+ .side-nav .nav-caption{display:none}
+ .side-nav .nav-link{flex:none;min-height:36px;padding:8px 11px;font-size:.7rem;border-radius:8px}
+ .side-nav .nav-link small{display:none}
+ .sidebar-bottom{display:none}
+ .main-area{padding:20px 15px 24px}
+ .main-header{gap:14px;margin-bottom:19px;padding-bottom:17px}
+ .main-header h1{font-size:1.65rem}
+ .header-actions{width:100%;justify-content:space-between}
+ .date-chip{font-size:.68rem;padding:9px 10px}
+ .header-actions .button{font-size:.73rem;padding:10px 12px}
+ .metric-grid{gap:9px}
+ .metric-card{min-height:112px;padding:13px}
+ .metric-card>strong{font-size:1.5rem}
+ .panel{padding:16px;border-radius:12px}
+ .panel-heading{flex-wrap:wrap}
+ .panel-heading .button{white-space:normal}
+ .role-chip{font-size:.58rem}
+}
+@media(max-width:420px){
+ .main-area{padding-left:12px;padding-right:12px}
+ .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .metric-card{padding:11px;min-height:105px}
+ .metric-top{font-size:.67rem}
+ .metric-icon{width:25px;height:25px}
+ .main-header h1{font-size:1.48rem}
+}
