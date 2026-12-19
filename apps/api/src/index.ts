@@ -11,6 +11,7 @@ import { scoringRoutes } from './routes/scoring';
 import { attendanceRoutes, publicAttendanceRoutes } from './routes/attendance';
 import { billingRoutes, planRoutes } from './routes/billing';
 import { rateLimit } from './lib/rate-limit';
+import { superAdminRoutes } from './routes/super-admin';
 
 export type Bindings = {
   APP_ENV: string;
@@ -110,6 +111,8 @@ app.route('/api/v1', eventRoutes);
 app.route('/api/v1', competitionRoutes);
 app.route('/api/v1', scoringRoutes);
 app.route('/api/v1', attendanceRoutes);
+app.use('/api/v1/super-admin/*', requireSession);
+app.route('/api/v1/super-admin', superAdminRoutes);
 app.route('/api/v1/public/events', publicAttendanceRoutes);
 app.route('/api/v1/public/events', publicEventRoutes);
 
