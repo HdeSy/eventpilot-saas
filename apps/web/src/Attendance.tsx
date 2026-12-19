@@ -135,7 +135,7 @@ export default function Attendance({ organizationId, events }: { organizationId:
     URL.revokeObjectURL(url);
   };
 
-  return <section className="panel" id="attendance-page">
+  return <section className="panel attendance-workspace" id="attendance-page">
     <div className="panel-heading"><div><span className="section-kicker">QR ATTENDANCE</span><h2>Event check-in</h2><p className="muted">Scan a confirmed participant's EventPilot ticket or enter its reference.</p></div>
       <button className="button button-outline" onClick={() => loadAttendance().catch((err) => setError((err as Error).message))}>Refresh</button>
     </div>
@@ -162,11 +162,11 @@ export default function Attendance({ organizationId, events }: { organizationId:
       {message && <p className="alert alert-success">{message}</p>}
       {error && <p className="alert alert-error">{error}</p>}
     </div>
-    <div className="panel-heading"><div><h3>Attendance history</h3><p className="muted">Each confirmed registration can be checked in once.</p></div>
+    <div className="panel-heading attendance-history-heading"><div><span className="section-kicker">CHECK-IN LOG</span><h3>Attendance history</h3><p className="muted">Each confirmed registration can be checked in once.</p></div>
       <button className="button button-outline" disabled={!rows.length} onClick={exportCsv}>Export CSV</button>
     </div>
     {rows.length ? <div className="participant-table-wrap"><table className="participant-table"><thead><tr><th>Participant</th><th>Category / Team</th><th>Checked in</th><th>Recorded by</th></tr></thead><tbody>
-      {rows.map((row) => <tr key={row.id}><td><strong>{row.fullName}</strong><small>{row.email}</small></td><td>{row.category || '—'}<small>{row.teamName || '—'}</small></td><td>{new Date(row.checkedInAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</td><td>{row.checkedInBy ?? '—'}</td></tr>)}
+      {rows.map((row) => <tr key={row.id}><td data-label="Participant"><strong>{row.fullName}</strong><small>{row.email}</small></td><td data-label="Category / Team">{row.category || '—'}<small>{row.teamName || '—'}</small></td><td data-label="Checked in">{new Date(row.checkedInAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</td><td data-label="Recorded by">{row.checkedInBy ?? '—'}</td></tr>)}
     </tbody></table></div> : <div className="empty-events"><strong>No check-ins yet</strong><p>Attendance will appear here after a confirmed participant is checked in.</p></div>}
   </section>;
 }
