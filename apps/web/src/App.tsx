@@ -156,20 +156,25 @@ function DashboardApp() {
     return () => { active = false; };
   }, [loadOrganizations]);
 
-  useEffect(() => {
-    const token = new URLSearchParams(window.location.search).get('invite');
-    if (!user || !token) return;
-    let active = true;
-    api<{ accepted: boolean; role: string }>('/api/v1/organizations/invitations/accept', {
-      method: 'POST', body: JSON.stringify({ token }),
-    }).then(async (result) => {
-      if (!active) return;
+  const [pendingInviteToken, setPendingInviteToken] = useState(() => new URLSearchParams(window.location.search).get('invite') ?? '');
+
+  async function acceptOrganizationInvitation() {
+    if (!pendingInviteToken || !user) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await api<{ accepted: boolean; role: string }>('/api/v1/organizations/invitations/accept', {
+        method: 'POST', body: JSON.stringify({ token: pendingInviteToken }),
+      });
       window.history.replaceState({}, '', window.location.pathname);
+      setPendingInviteToken('');
       await loadOrganizations();
       setNotice(`Organization invitation accepted. Your role is ${result.role.replace('_', ' ')}.`);
-    }).catch((err: Error) => { if (active) setError(err.message); });
-    return () => { active = false; };
-  }, [user, loadOrganizations]);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!organizationId) return;
@@ -342,6 +347,14 @@ function DashboardApp() {
 
   return (
     <div className="app-layout">
+      {pendingInviteToken && <section className="panel" role="region" aria-labelledby="invite-accept-title" style={{ margin: '1rem', border: '1px solid var(--border, #d8dee8)' }}>
+        <span className="section-kicker">ORGANIZATION INVITATION</span>
+        <h2 id="invite-accept-title">You have been invited to join an organization</h2>
+        <p className="muted">You are signed in as {user.email}. Accept the invitation to join with the role assigned by the organization.</p>
+        <button className="button button-primary" disabled={busy} onClick={acceptOrganizationInvitation}>
+          {busy ? 'Accepting invitation…' : 'Accept Invitation'}
+        </button>
+      </section>}
       <aside className="sidebar">
         <a className="brand" href="/"><span className="brand-mark">E</span><span>EventPilot</span></a>
         <div className="workspace-label">WORKSPACE</div>
