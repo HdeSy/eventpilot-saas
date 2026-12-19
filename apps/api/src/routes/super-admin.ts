@@ -70,3 +70,20 @@ superAdminRoutes.get('/organizations', async (c) => {
     generatedAt: new Date().toISOString(),
   });
 });
+
+
+superAdminRoutes.get('/users', async (c) => {
+  const db = c.env.DB;
+  if (!db) return c.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'The platform database is unavailable.' } }, 503);
+  const search = (c.req.query('search') ?? '').trim().slice(0, 100);
+  const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 25));
+  const offset = Math.max(0, Number(c.req.query('offset')) || 0);
+  const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+  const where = "((? = '') OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')";
+  const bindings = [search, pattern, pattern];
+  const [count, rows] = await Promise.all([
+    db.prepare('SELECT COUNT(*) AS total FROM user u WHERE ' + where).bind(...bindings).first<{ total: number }>(),
+    db.prepare('SELECT u.id, u.name, u.email, u.createdAt, (SELECT COUNT(*) FROM organization_members m WHERE m.user_id = u.id) AS organization_count FROM user u WHERE ' + where + ' ORDER BY u.createdAt DESC LIMIT ? OFFSET ?').bind(...bindings, limit, offset).all<Record<string, unknown>>(),
+  ]);
+  return c.json({ users: rows.results.map((row) => ({ id: row.id, name: row.name, email: row.email, createdAt: row.createdAt, organizationCount: Number(row.organization_count) })), pagination: { total: Number(count?.total ?? 0), limit, offset }, generatedAt: new Date().toISOString() });
+});
