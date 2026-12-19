@@ -1525,3 +1525,69 @@ body, .main-area, .panel, .metric-card, .price-card, .empty-workspace {
     color: #405261;
   }
 }
+
+
+/* Sidebar identity readability: brand, workspace, and signed-in account. */
+.sidebar > .brand {
+  color: #173747;
+  font-size: 1.18rem;
+  font-weight: 850;
+}
+.sidebar > .brand > span:last-child {
+  color: #173747;
+  opacity: 1;
+}
+.sidebar > .brand .brand-mark {
+  background: #d8f1eb;
+  color: #075e58;
+}
+.sidebar .workspace-label,
+.sidebar .nav-caption {
+  color: #526773;
+}
+.sidebar .workspace-name strong {
+  color: #193c4c;
+  font-size: .78rem;
+}
+.sidebar .workspace-name small {
+  color: #465d69;
+}
+.sidebar .side-nav .nav-link {
+  color: #405966;
+}
+.sidebar .side-nav .nav-link.active,
+.sidebar .side-nav .nav-link[aria-current="page"] {
+  color: #075f59;
+}
+.sidebar .profile-copy strong {
+  color: #173747;
+  font-size: .76rem;
+  font-weight: 800;
+}
+.sidebar .profile-copy small {
+  color: #405966;
+  font-size: .65rem;
+}
+.sidebar .icon-button {
+  color: #294957;
+}
+@media (max-width: 720px) {
+  .sidebar .sidebar-bottom {
+    display: block;
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .sidebar .help-card {
+    display: none;
+  }
+  .sidebar .profile-row {
+    padding: 8px 2px 2px;
+    border-top: 1px solid #e2eaec;
+  }
+  .sidebar .profile-copy strong {
+    font-size: .74rem;
+  }
+  .sidebar .profile-copy small {
+    font-size: .64rem;
+  }
+}
