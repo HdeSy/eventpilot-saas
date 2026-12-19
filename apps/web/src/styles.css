@@ -1441,3 +1441,87 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .sidebar .workspace-select{min-height:36px}
  .sidebar .side-nav .nav-link{min-height:33px;padding:7px 9px;font-size:.61rem}
 }
+
+
+/* Accessibility pass: strengthen text contrast on light workspace surfaces. */
+:root {
+  --ink: #172b3b;
+  --muted: #536575;
+}
+body, .main-area, .panel, .metric-card, .price-card, .empty-workspace {
+  color: #172b3b;
+}
+.muted,
+.main-header .muted,
+.panel-heading .muted,
+.plan-panel > .muted,
+.empty-workspace > p:not(.eyebrow) {
+  color: #536575;
+}
+.breadcrumb,
+.workspace-name small,
+.profile-copy small,
+.nav-link,
+.side-nav .nav-link,
+.metric-top,
+.metric-card > small,
+.event-info span,
+.plan-name small,
+.usage-item > div:first-child,
+.plan-footnote,
+.plan-label,
+.price-card p,
+.form-hint,
+.app-footer,
+.date-chip {
+  color: #536575;
+}
+.workspace-label,
+.nav-caption,
+.event-info small,
+.participant-table td small,
+.public-privacy,
+.public-footer {
+  color: #5b6b78;
+}
+.participant-table th {
+  color: #405565;
+}
+.participant-table td,
+.participant-table td:first-child strong {
+  color: #203747;
+}
+.event-date {
+  color: #176b64;
+}
+.small-action {
+  color: #17645f;
+}
+.small-action:hover {
+  color: #075b55;
+}
+.auth-card input::placeholder,
+.modal input::placeholder,
+.modal textarea::placeholder,
+.public-form input::placeholder,
+.participant-tools input::placeholder {
+  color: #687985;
+  opacity: 1;
+}
+.auth-card label,
+.modal label,
+.public-form label {
+  color: #263f50;
+}
+.public-page .muted,
+.public-confirmation > p,
+.public-not-found p {
+  color: #536575;
+}
+@media (prefers-contrast: more) {
+  :root { --muted: #405261; }
+  .muted, .breadcrumb, .metric-top, .metric-card > small,
+  .event-info span, .plan-footnote, .app-footer {
+    color: #405261;
+  }
+}
