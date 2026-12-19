@@ -1420,3 +1420,24 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(prefers-reduced-motion:reduce){
  .sidebar *, .main-area *{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
+
+
+/* Keep organization switching and primary navigation usable on mobile */
+@media(max-width:720px){
+ .sidebar{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:10px 13px}
+ .sidebar>.brand{display:flex;align-items:center}
+ .sidebar .workspace-switcher{display:block;min-width:0}
+ .sidebar .workspace-select{display:block;width:100%;min-height:38px;padding:8px 32px 8px 10px;font-size:.68rem}
+ .sidebar .side-nav{display:flex;align-items:center;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;margin:0 -2px;padding:2px 2px 5px;scrollbar-width:thin}
+ .sidebar .side-nav .nav-caption{display:none}
+ .sidebar .side-nav .nav-link{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:35px;padding:8px 11px;border:1px solid #e5edef;border-radius:8px;background:#fff;color:#607782;font-size:.65rem;white-space:nowrap}
+ .sidebar .side-nav .nav-link.active{border-color:#cce5df;background:#edf7f4;color:#08766e}
+ .sidebar .side-nav .nav-link span{font-size:.75rem}
+ .sidebar .side-nav .nav-link small{margin-left:3px}
+ .sidebar-bottom{display:none}
+}
+@media(max-width:390px){
+ .sidebar{padding-inline:10px}
+ .sidebar .workspace-select{min-height:36px}
+ .sidebar .side-nav .nav-link{min-height:33px;padding:7px 9px;font-size:.61rem}
+}
