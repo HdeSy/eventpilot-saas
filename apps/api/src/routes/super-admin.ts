@@ -79,7 +79,7 @@ superAdminRoutes.get('/users', async (c) => {
   const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 25));
   const offset = Math.max(0, Number(c.req.query('offset')) || 0);
   const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
-  const where = \"((? = '') OR u.name LIKE ? ESCAPE '\\\\' OR u.email LIKE ? ESCAPE '\\\\')\";
+  const where = "((? = '') OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')";
   const bindings = [search, pattern, pattern];
   const [count, rows] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS total FROM user u WHERE ' + where).bind(...bindings).first<{ total: number }>(),
