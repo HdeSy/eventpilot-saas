@@ -1,72 +1,132 @@
 # EventPilot
+**All-in-One Event Management and Competition Platform**
 
-**EventPilot – All-in-One Event Management and Competition Platform**
+EventPilot is a cloud-based, multi-tenant SaaS platform designed to help universities, colleges, student organizations, government institutions, and event organizers manage events and competitions in one centralized system.
 
-EventPilot is a multi-tenant SaaS platform for organizing events, managing public participant registration, tracking attendance, administering competitions, collecting judges' scores, publishing results, and issuing certificates.
+The platform provides event creation and management, participant registration, QR-based attendance, competition management, judge assignment, scoring, results publication, certificate generation, and organization subscription management.
 
-## Project status
+## 1. Live Application
 
-Development is in progress. Authentication and organization tenancy, core event management, public registration, and the initial subscription/billing APIs are implemented. D1 migrations and runtime integration have not yet been applied or verified in Cloudflare.
+**Live Application URL:**  
+https://eventpilot-api-test.eventpilot-saas.workers.dev/
 
-## Technology
+## 2. Technology Stack
 
-- Frontend: React, TypeScript, Vite
-- API: Cloudflare Workers, Hono, Zod
-- Database: Cloudflare D1 (SQLite)
-- Object storage: Cloudflare R2 when required
-- Tests: Vitest; Playwright for browser-level acceptance tests
-- CI/CD: GitHub Actions
+| Component | Technology |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| Backend | Cloudflare Workers, Hono |
+| Authentication | Better Auth |
+| Database | Cloudflare D1 |
+| Validation | Zod |
+| Testing | Vitest, Playwright |
+| CI/CD | GitHub Actions |
+| Hosting and Deployment | Cloudflare Workers |
+| Version Control | Git and GitHub |
 
-## Repository layout
+## 3. System Architecture Summary
 
-```text
-apps/
-  web/                 React web application
-  api/                 Cloudflare Worker API
-packages/
-  shared/               Shared types and constants
-database/
-  migrations/           D1 SQL migrations
-  seeds/                Demo-only seed data
-docs/
-  architecture/
-  deployment/
-.github/workflows/      CI workflows
+EventPilot follows a client-server architecture with an organization-based multi-tenant SaaS design.
+
+1. **Frontend:** React-based web application for administrators, event managers, judges, and participants.
+2. **Backend:** Cloudflare Workers hosts the application backend, with Hono handling API routes.
+3. **Authentication:** Better Auth manages user authentication and sessions.
+4. **Database:** Cloudflare D1 stores application data, including organizations, users, events, registrations, competitions, scores, and subscriptions.
+5. **Security:** The backend enforces authentication, role-based permissions, and organization-level data access restrictions.
+6. **Deployment:** GitHub Actions runs automated checks, while Cloudflare provides application hosting.
+
+## 4. Local Installation and Setup
+
+### Prerequisites
+- Node.js 22 or later
+- npm
+- Git
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/HdeSy/eventpilot-saas.git
+cd eventpilot-saas
 ```
 
-## Local development
-
-Requirements: Node.js 22 LTS and npm.
+Install dependencies:
 
 ```bash
 npm install
+```
+
+Configure local environment variables using `.env.example` as a reference. For local Worker secrets, use `.dev.vars` and do not commit it to the repository.
+
+Start the development environment:
+
+```bash
 npm run dev
 ```
 
-The web app and API run as separate workspace processes. See [Deployment](docs/deployment/README.md) for environment setup. Do not put credentials in source files.
+### Available Commands
 
-## Safety and project constraints
+| Command | Description |
+|---|---|
+| `npm run dev` | Starts the frontend and API development processes. |
+| `npm run build` | Builds the project. |
+| `npm run lint` | Runs code linting. |
+| `npm run typecheck` | Checks TypeScript types. |
+| `npm test` | Runs automated tests. |
 
-- Use generated demo data only. Do not use real participant or employee personal data.
-- Never commit API keys, passwords, tokens, private keys, or production environment files.
-- All tenant-owned data must be authorized and scoped by the server using the authenticated user's organization membership.
-- The frontend must never connect directly to D1.
-- Billing is simulated only; no real payment processing or payment-card collection.
-- Review the privacy notice and applicable requirements of the Philippine Data Privacy Act of 2012 (RA 10173) before any real-world use.
+## 5. Environment Variables
 
-## Development phases
+The project includes an `.env.example` file containing environment variable references for local development.
 
-1. Repository initialization
-2. Authentication and organization tenancy
-3. Event management and public registration
-4. Attendance, competitions, judging, results, and certificates
-5. Plans, entitlements, and simulated billing (initial API implementation complete)
-6. Frontend workflows and dashboards
-7. Security and quality assurance
-8. Monitoring, performance, backup, and recovery
-9. Cloudflare deployment and CI/CD
-10. Technical documentation and acceptance testing
+| Variable | Description |
+|---|---|
+| `VITE_API_BASE_URL` | API base URL used by the frontend. |
+| `APP_ENV` | Application environment. |
+| `APP_ORIGIN` | Frontend application origin. |
+| `AUTH_BASE_URL` | Authentication service base URL. |
+| `BETTER_AUTH_SECRET` | Secret used by Better Auth. |
 
-## License
+**Security Reminder:** Never commit production secrets, API keys, or private credentials to the repository.
 
-Academic project. No production-use warranty is provided.
+## 6. Deployment Instructions
+
+EventPilot uses GitHub and Cloudflare for its development and deployment workflow.
+
+1. Source code is maintained in the private GitHub repository.
+2. Changes are committed and pushed to the repository.
+3. GitHub Actions executes automated CI checks, including migration validation, dependency auditing, type checking, linting, testing, and building.
+4. Changes are reviewed before merging into the main branch.
+5. The application is hosted through Cloudflare Workers.
+6. Cloudflare D1 provides the application's database service.
+
+**Repository:**  
+https://github.com/HdeSy/eventpilot-saas
+
+**Live Application:**  
+https://eventpilot-api-test.eventpilot-saas.workers.dev/
+
+## 7. Team Members and Contributors
+
+**Master of Science in Computer Science (MSCS)**
+
+| Name | Role |
+|---|---|
+| Niño Franz D. Limsiaco | Project Lead and Full-Stack Developer |
+| Rey H. Ilangos | Project Development Team Member, Researcher and UI/UX Engineer |
+| Gene Caleb C. Carbonilla | Project Development Team Member, Researcher and UI/UX Engineer |
+
+## 8. Project Notes
+
+- EventPilot uses an organization-based multi-tenant architecture.
+- Organization-owned data is protected through server-side authorization.
+- Subscription management is restricted to the Organization Owner.
+- Subscription billing is simulated for academic demonstration purposes. No actual payment processing is performed.
+- The system considers security and data privacy requirements, including the Philippine Data Privacy Act of 2012 (RA 10173).
+- Generated demonstration data should be used during academic testing.
+
+---
+
+**Project:** EventPilot – All-in-One Event Management and Competition Platform  
+**Course:** MCS 534 – Cloud Computing  
+**Repository:** https://github.com/HdeSy/eventpilot-saas
