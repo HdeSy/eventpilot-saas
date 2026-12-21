@@ -110,7 +110,7 @@ https://eventpilot-api-test.eventpilot-saas.workers.dev/
 
 The following accounts are provided for academic demonstration and system evaluation.
 
-| Account Type | Email | Password |
+| Account Type | Email |
 |---|---|---|
 | Free Organization | FreeAccount@gmail.com | 
 | Standard Organization | StandardAccount@gmail.com | 
