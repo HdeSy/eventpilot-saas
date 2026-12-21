@@ -1,0 +1,208 @@
+/* EventPilot responsive overhaul
+ * Additive layout layer. Existing feature and business logic remains unchanged.
+ * Loaded after styles.css so these rules normalize responsive behavior consistently.
+ */
+:root {
+  --ep-content-max: 1760px;
+  --ep-page-gutter: clamp(20px, 2.4vw, 44px);
+}
+html { min-width: 320px; overflow-x: clip; }
+body { min-width: 320px; overflow-x: clip; }
+#root, .app-layout, .main-area { min-width: 0; }
+.app-layout { width: 100%; }
+.main-area {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  padding-inline: var(--ep-page-gutter);
+}
+.main-area > * { min-width: 0; }
+.main-header, .header-copy, .header-actions,
+.panel-heading, .panel-heading > div,
+.content-grid, .event-row, .event-info { min-width: 0; }
+.main-header { flex-wrap: wrap; }
+.header-actions { flex-wrap: wrap; }
+.header-actions > * { max-width: 100%; }
+.metric-grid,
+.plan-cards,
+.content-grid,
+.competition-workspace,
+.judge-layout,
+.public-columns,
+.competition-columns,
+.judge-entry-grid,
+.results-metrics { min-width: 0; }
+.metric-grid > *, .plan-cards > *, .content-grid > *,
+.competition-workspace > *, .judge-layout > *,
+.public-columns > *, .competition-columns > * { min-width: 0; }
+.panel, .metric-card, .price-card, .competition-detail,
+.competition-list, .judge-main, .judge-assignment-panel,
+.public-card, .results-section { min-width: 0; max-width: 100%; }
+button, input, select, textarea { max-width: 100%; }
+input, select, textarea { min-width: 0; }
+img, video, canvas, svg { max-width: 100%; }
+pre, code { overflow-wrap: anywhere; }
+.event-info strong, .event-info span,
+.participant-table td, .participant-table th,
+.judge-entry-copy strong, .competition-item > strong {
+  overflow-wrap: anywhere;
+}
+
+/* Wide desktop: use the browser canvas instead of a narrow, centered mobile-like column. */
+@media (min-width: 1441px) {
+  .main-area { padding: 34px clamp(36px, 3vw, 64px) 30px; }
+  .main-header { margin-bottom: 28px; }
+  .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+  .content-grid { grid-template-columns: minmax(0, 1.8fr) minmax(320px, .85fr); gap: 20px; }
+  .panel { padding: 25px; }
+  .participant-table { min-width: 0; }
+  .participant-table th, .participant-table td { padding-inline: 16px; }
+}
+
+/* Standard laptop and desktop. */
+@media (min-width: 1101px) {
+  .sidebar { width: 252px; }
+  .main-area { margin-left: 252px; }
+  .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .content-grid { grid-template-columns: minmax(0, 1.65fr) minmax(280px, .85fr); }
+  .participant-table-wrap { max-width: 100%; overflow-x: auto; }
+  .participant-table { width: 100%; }
+  .panel-heading { flex-direction: row; align-items: center; }
+  .panel-heading > .button { width: auto; }
+  .form-two, .competition-form, .public-form-two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Tablet landscape and compact laptops. */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .sidebar { width: 208px; padding-inline: 13px; }
+  .main-area { margin-left: 208px; padding: 22px 20px 28px; }
+  .sidebar > .brand { font-size: 1rem; }
+  .nav-link { gap: 8px; padding-inline: 9px; font-size: .7rem; }
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .content-grid { grid-template-columns: minmax(0, 1fr); }
+  .plan-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .competition-workspace, .judge-layout { grid-template-columns: minmax(0, 1fr); }
+  .competition-list, .judge-assignment-panel { position: static; }
+  .participant-table-wrap { max-width: 100%; overflow-x: auto; }
+  .participant-table { min-width: 720px; }
+  .main-header { align-items: flex-start; }
+  .header-actions { justify-content: flex-start; }
+}
+
+/* Tablet portrait: compact the navigation and make dense content stack naturally. */
+@media (min-width: 721px) and (max-width: 900px) {
+  .sidebar { width: 188px; padding-inline: 10px; }
+  .main-area { margin-left: 188px; padding-inline: 16px; }
+  .sidebar .brand { gap: 7px; font-size: .95rem; }
+  .sidebar .brand-mark { width: 31px; height: 31px; }
+  .workspace-select { padding-inline: 7px; }
+  .nav-link { min-height: 38px; gap: 6px; padding: 8px 7px; font-size: .65rem; }
+  .nav-link > span { width: 17px; }
+  .help-card { padding: 10px; }
+  .profile-copy small { max-width: 110px; }
+  .panel { padding: 16px; }
+  .panel-heading { align-items: flex-start; }
+  .panel-heading > .button { white-space: normal; }
+  .participant-tools { flex-wrap: wrap; }
+  .participant-tools input { min-width: 0; }
+  .form-two, .competition-form, .competition-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Mobile: retain the existing compact horizontal navigation and protect content space. */
+@media (max-width: 720px) {
+  html, body, #root { width: 100%; }
+  .app-layout { display: block; width: 100%; }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 9px 12px;
+    gap: 8px;
+  }
+  .sidebar > .brand { display: flex; padding: 0; }
+  .sidebar .workspace-label { display: block; margin: 4px 0 0; padding: 0; }
+  .sidebar .workspace-select { display: block; width: 100%; min-height: 38px; }
+  .sidebar .side-nav {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 1px 6px;
+    margin: 0;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sidebar .side-nav .nav-caption { display: none; }
+  .sidebar .side-nav .nav-link {
+    display: inline-flex;
+    flex: 0 0 auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+  .sidebar .sidebar-bottom { display: block; margin: 0; padding: 0; }
+  .sidebar .help-card { display: none; }
+  .sidebar .profile-row { padding: 7px 2px 0; }
+  .main-area {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 18px 14px 34px;
+  }
+  .main-header { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .header-actions { width: 100%; justify-content: flex-start; }
+  .header-actions .button { flex: 1 1 auto; }
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .content-grid, .competition-workspace, .judge-layout, .public-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel-heading { align-items: flex-start; flex-wrap: wrap; }
+  .panel-heading > .button { max-width: 100%; }
+  .participant-tools { flex-direction: column; align-items: stretch; }
+  .participant-tools input, .participant-tools select { width: 100%; max-width: none; min-width: 0; }
+  .participant-table-wrap { max-width: 100%; overflow-x: auto; }
+  .participant-table { min-width: 640px; }
+  .modal-backdrop { overflow-y: auto; }
+  .modal { width: min(100%, 560px); max-height: 92svh; }
+  .form-two, .competition-form, .competition-columns, .public-form-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-footer { flex-direction: column; }
+}
+
+/* Small phones: prevent controls and cards from forcing viewport overflow. */
+@media (max-width: 390px) {
+  .main-area { padding-inline: 11px; }
+  .sidebar { padding-inline: 9px; }
+  .sidebar .side-nav .nav-link { min-height: 34px; padding-inline: 8px; font-size: .61rem; }
+  .metric-grid { gap: 7px; }
+  .metric-card { padding: 10px; }
+  .metric-card > strong { font-size: 1.18rem; }
+  .panel { padding: 12px; }
+  .header-actions { gap: 6px; }
+  .date-chip { padding-inline: 7px; }
+  .modal { padding: 0; }
+  .modal-heading { padding: 14px; }
+  .modal > form, .modal > .modal-body { padding: 14px; }
+}
+
+/* Keyboard, touch, and motion preferences. */
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid rgba(8, 127, 120, .28);
+  outline-offset: 2px;
+}
+button, .nav-link, .small-action { touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
