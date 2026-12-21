@@ -206,3 +206,14 @@ button, .nav-link, .small-action { touch-action: manipulation; }
     transition-duration: .01ms !important;
   }
 }
+
+/* Keep invitation acceptance inside the content column, clear of the fixed sidebar. */
+.invitation-accept-panel {
+  width: 100%;
+  margin: 0 0 20px;
+  min-width: 0;
+}
+.invitation-accept-panel h2,
+.invitation-accept-panel p {
+  overflow-wrap: anywhere;
+}
