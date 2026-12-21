@@ -369,14 +369,6 @@ function DashboardApp() {
 
   return (
     <div className="app-layout">
-      {pendingInviteToken && <section className="panel" role="region" aria-labelledby="invite-accept-title" style={{ margin: '1rem', border: '1px solid var(--border, #d8dee8)' }}>
-        <span className="section-kicker">ORGANIZATION INVITATION</span>
-        <h2 id="invite-accept-title">You have been invited to join an organization</h2>
-        <p className="muted">You are signed in as {user.email}. Accept the invitation to join with the role assigned by the organization.</p>
-        <button className="button button-primary" disabled={busy} onClick={acceptOrganizationInvitation}>
-          {busy ? 'Accepting invitation…' : 'Accept Invitation'}
-        </button>
-      </section>}
       <aside className="sidebar">
         <a className="brand" href="/"><span className="brand-mark">E</span><span>EventPilot</span></a>
         <div className="workspace-label">WORKSPACE</div>
@@ -408,6 +400,14 @@ function DashboardApp() {
       </aside>
 
       <main className="main-area">
+        {pendingInviteToken && <section className="panel invitation-accept-panel" role="region" aria-labelledby="invite-accept-title">
+          <span className="section-kicker">ORGANIZATION INVITATION</span>
+          <h2 id="invite-accept-title">You have been invited to join an organization</h2>
+          <p className="muted">You are signed in as {user.email}. Accept the invitation to join with the role assigned by the organization.</p>
+          <button className="button button-primary" disabled={busy} onClick={acceptOrganizationInvitation}>
+            {busy ? 'Accepting invitation…' : 'Accept Invitation'}
+          </button>
+        </section>}
         <header className="main-header">
           <div className="header-copy"><p className="breadcrumb">{selectedOrganization?.name ?? "Workspace"} <span>/</span> {activeSection.charAt(0).toUpperCase() + activeSection.slice(1)}</p><h1>Good day, {user.name.split(' ')[0]} <span>✦</span></h1><div className="header-subline"><p className="muted">Here’s what’s happening in your organization.</p>{selectedOrganization?.role && <span className="role-chip">{selectedOrganization.role.replace(/_/g, " ")}</span>}</div></div>
           <div className="header-actions"><span className="date-chip">{new Date().toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })}</span>{isPlatformAdmin && <a className="small-action platform-admin-link" href="/super-admin">Open Super Admin ↗</a>}<button className="button button-primary" onClick={() => setShowEventForm(true)}>＋ New event</button></div>
