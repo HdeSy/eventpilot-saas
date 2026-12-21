@@ -106,7 +106,21 @@ https://github.com/HdeSy/eventpilot-saas
 **Live Application:**  
 https://eventpilot-api-test.eventpilot-saas.workers.dev/
 
-## 7. Team Members and Contributors
+## 7. Demo Accounts
+
+The following accounts are provided for academic demonstration and system evaluation.
+
+| Account Type | Email | Password |
+|---|---|---|
+| Free Organization | FreeAccount@gmail.com | 
+| Standard Organization | StandardAccount@gmail.com | 
+| Premium Organization | PremiumAccount@gmail.com | 
+| Participant | participant1@gmail.com | 
+| Judge | JudgeAccount@gmail.com | 
+
+**Note:** These are demonstration credentials. Account permissions and subscription access depend on the roles and organization assignments configured in the application.
+
+## 8. Team Members and Contributors
 
 **Master of Science in Computer Science (MSCS)**
 
@@ -114,9 +128,9 @@ https://eventpilot-api-test.eventpilot-saas.workers.dev/
 |---|---|
 | Niño Franz D. Limsiaco | Project Lead and Full-Stack Developer |
 | Rey H. Ilangos | Project Development Team Member, Researcher and UI/UX Engineer |
-| Gene Caleb C. Carbonilla | Project Development Team Member, Researcher and UI/UX Engineer |
+| Gene Caleb C. Carbonilla | Project Development Team Member, Researcher and UI/UX Engineer ||
 
-## 8. Project Notes
+## 9. Project Notes
 
 - EventPilot uses an organization-based multi-tenant architecture.
 - Organization-owned data is protected through server-side authorization.
